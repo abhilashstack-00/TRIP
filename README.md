@@ -1,36 +1,67 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# KK Squad
 
-## Getting Started
+A trip room for a small group of friends planning one trip inside India. Everyone chats, adds places, and votes; a place makes the shortlist when more than half the group votes yes.
 
-First, run the development server:
+The product design doc and the clickable prototype live as Claude artifacts; this repo is the real app.
+
+## What works so far
+
+This is the first slice of the roadmap (weeks 1 to 2):
+
+- **Phone sign-in** with a one-time code (Supabase Auth), then a name.
+- **Trip rooms**: create a trip (destination, dates, budget cap, start city); you become its admin.
+- **Invites**: copy the link or share it on WhatsApp. Friends join from `/join/<code>`. Up to 8 people per trip.
+- **Group chat**, live for everyone in the room.
+- **Add a place by name**: our own place list first, then a search across India. Places abroad can't be added.
+- **Voting**: Yes, Maybe or Skip. Adding a place counts as your Yes. The shortlist updates live.
+- **Map** of the destination and every place, numbered to match the list, with rough distance and drive time.
+
+Not built yet: reel and tip parsing, hidden gems, the budget planner, and the Getting there tab.
+
+## Run it locally
+
+You need Node 20+ and Docker Desktop running.
+
+```bash
+npm install
+npx supabase start      # first run downloads the Supabase images
+cp .env.example .env.local
+```
+
+Put the API URL and the publishable key from `npx supabase status` into `.env.local`, then:
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000 (or whichever port the dev server prints).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+**Test sign-in:** locally, no SMS is sent. Use the numbers **90000 00001** to **90000 00005** with the code **123456** (set in `supabase/config.jsonc`).
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+**Two friends in one browser:** sign-ins are stored per site address, so open `http://localhost:3000` as one person and `http://127.0.0.1:3000` as another to try the room together.
 
-## Learn More
+Supabase Studio, a database UI, runs at http://127.0.0.1:54323.
 
-To learn more about Next.js, take a look at the following resources:
+## How it's put together
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Part | Where |
+| --- | --- |
+| Pages | `src/app` (Next.js 16 App Router with Cache Components) |
+| Trip room | `src/app/trips/[id]` |
+| Shared UI | `src/components` (prayer-flag garland, place search, map) |
+| Supabase client, types, distance maths | `src/lib` |
+| Database schema, access rules and functions | `supabase/migrations` |
+| Sample places | `supabase/seed.sql` |
+| India-wide place search | `src/app/api/places/search/route.ts` |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+All data is read and written from the browser with the Supabase client. **Row level security** in the migration decides what each person can see: only the trips they belong to. Creating and joining trips goes through database functions (`create_trip`, `join_trip`), and a trigger keeps each place's shortlist status in step with the votes.
 
-## Deploy on Vercel
+To reset the local database (re-run migrations and the seed): `npx supabase db reset`.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Before going live
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- **SMS:** phone sign-in needs a real SMS provider (Twilio, MessageBird, Vonage or Textlocal) on the hosted Supabase project. `supabase/config.jsonc` has placeholder Twilio values so the local test numbers work.
+- **Place search** uses OpenStreetMap's Nominatim, which needs no key but only allows light use. Swap it for Google Places or Ola Maps, as the design doc plans.
+- **Map tiles** come from tile.openstreetmap.org, also for light use only. Switch to a keyed tile provider.
+- **Distances** are straight-line × 1.4, and drive times use 28 km/h in the hills or 40 km/h on the plains. A routing API will replace them.
+- All prices, fees and hype scores in the seed are rough samples.

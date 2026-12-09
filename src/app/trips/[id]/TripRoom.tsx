@@ -1,0 +1,358 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { browser } from "react-dom";
+import { Flags } from "@/components/Flags";
+import { TopBar } from "@/components/TopBar";
+import { errorText, supabase } from "@/lib/supabase";
+import { useMe } from "@/lib/session";
+import { dateRange, inr, tripDays } from "@/lib/format";
+import { isHilly } from "@/lib/geo";
+import type { Member, Message, Place, Profile, Trip, TripPlace, Vote, VoteValue } from "@/lib/types";
+import { ChatPanel } from "./ChatPanel";
+import { PlacesPanel } from "./PlacesPanel";
+import { InviteBar } from "./InviteBar";
+
+const TripMap = dynamic(() => import("@/components/TripMap"), {
+  ssr: false,
+  loading: () => <div className="mapbox" aria-hidden="true" />,
+});
+
+const PLACE_COLUMNS = "id, name, type, state, district, lat, lng, hype_score, crowd_level, avg_entry_inr";
+
+export type RoomPerson = { id: string; name: string; index: number; role: Member["role"] };
+
+export function TripRoom({ id }: { id: string }) {
+  use(browser("The trip room needs your sign-in."));
+  const me = useMe();
+  const router = useRouter();
+
+  const [trip, setTrip] = useState<Trip | null | undefined>(undefined);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [profiles, setProfiles] = useState<Record<string, Profile>>({});
+  const [tripPlaces, setTripPlaces] = useState<TripPlace[]>([]);
+  const [votes, setVotes] = useState<Vote[]>([]);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [tab, setTab] = useState<"chat" | "places">("chat");
+  const [error, setError] = useState<string | null>(null);
+
+  const userId = me.status === "in" ? me.session.user.id : null;
+  const needsLogin = me.status === "out" || (me.status === "in" && !me.profile.name);
+
+  useEffect(() => {
+    if (needsLogin) router.replace(`/login?next=${encodeURIComponent(`/trips/${id}`)}`);
+  }, [needsLogin, id, router]);
+
+  // Loaders, also used to refresh after realtime events.
+  const loadMembers = useCallback(async () => {
+    const sb = supabase();
+    const { data, error } = await sb.from("trip_members").select("*").eq("trip_id", id).order("joined_at");
+    if (error) return setError(errorText(error));
+    setMembers(data as Member[]);
+    const ids = (data as Member[]).map((m) => m.user_id);
+    if (ids.length) {
+      const res = await sb.from("profiles").select("id, name").in("id", ids);
+      if (res.data) setProfiles(Object.fromEntries((res.data as Profile[]).map((p) => [p.id, p])));
+    }
+  }, [id]);
+
+  const loadPlaces = useCallback(async () => {
+    const { data, error } = await supabase()
+      .from("trip_places")
+      .select(`*, place:places(${PLACE_COLUMNS})`)
+      .eq("trip_id", id)
+      .order("created_at");
+    if (error) return setError(errorText(error));
+    setTripPlaces(data as TripPlace[]);
+  }, [id]);
+
+  const loadVotes = useCallback(async () => {
+    const { data, error } = await supabase().from("votes").select("*").eq("trip_id", id);
+    if (error) return setError(errorText(error));
+    setVotes(data as Vote[]);
+  }, [id]);
+
+  const loadMessages = useCallback(async () => {
+    const { data, error } = await supabase()
+      .from("messages")
+      .select("*")
+      .eq("trip_id", id)
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (error) return setError(errorText(error));
+    setMessages((data as Message[]).reverse());
+  }, [id]);
+
+  // First load.
+  useEffect(() => {
+    if (!userId) return;
+    let live = true;
+    (async () => {
+      const { data, error } = await supabase()
+        .from("trips")
+        .select(`*, main:places!trips_main_place_id_fkey(${PLACE_COLUMNS})`)
+        .eq("id", id)
+        .maybeSingle();
+      if (!live) return;
+      if (error && error.code !== "22P02") return setError(errorText(error));
+      setTrip((data as Trip | null) ?? null);
+      if (data) await Promise.all([loadMembers(), loadPlaces(), loadVotes(), loadMessages()]);
+    })();
+    return () => {
+      live = false;
+    };
+  }, [id, userId, loadMembers, loadPlaces, loadVotes, loadMessages]);
+
+  // Live updates: chat, votes, places and members.
+  const placeIds = useRef(new Set<string>());
+  useEffect(() => {
+    placeIds.current = new Set(tripPlaces.map((tp) => tp.id));
+  }, [tripPlaces]);
+
+  const tripFound = !!trip;
+  useEffect(() => {
+    if (!userId || !tripFound) return;
+    const sb = supabase();
+    const filter = `trip_id=eq.${id}`;
+    const channel = sb
+      .channel(`trip-${id}`)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter }, (p) => {
+        const m = p.new as Message;
+        setMessages((list) => (list.some((x) => x.id === m.id) ? list : [...list, m]));
+      })
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "votes", filter }, () => loadVotes())
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "votes", filter }, () => loadVotes())
+      .on("postgres_changes", { event: "DELETE", schema: "public", table: "votes" }, (p) => {
+        if (placeIds.current.has((p.old as Partial<Vote>).trip_place_id ?? "")) loadVotes();
+      })
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "trip_places", filter }, () => loadPlaces())
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "trip_places", filter }, () => loadPlaces())
+      .on("postgres_changes", { event: "DELETE", schema: "public", table: "trip_places" }, (p) => {
+        if (placeIds.current.has((p.old as Partial<TripPlace>).id ?? "")) {
+          loadPlaces();
+          loadVotes();
+          loadMessages();
+        }
+      })
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "trip_members", filter }, () => loadMembers())
+      .on("postgres_changes", { event: "DELETE", schema: "public", table: "trip_members" }, (p) => {
+        if ((p.old as Partial<Member>).trip_id === id) loadMembers();
+      })
+      .subscribe();
+    return () => {
+      sb.removeChannel(channel);
+    };
+  }, [id, userId, tripFound, loadMembers, loadPlaces, loadVotes, loadMessages]);
+
+  const people = useMemo<Record<string, RoomPerson>>(
+    () =>
+      Object.fromEntries(
+        members.map((m, i) => [m.user_id, { id: m.user_id, name: profiles[m.user_id]?.name ?? "Friend", index: i, role: m.role }]),
+      ),
+    [members, profiles],
+  );
+
+  const shortlisted = useCallback(
+    (tp: TripPlace) => {
+      if (tp.status === "dropped") return false;
+      const ups = votes.filter((v) => v.trip_place_id === tp.id && v.value === "up").length;
+      return ups * 2 > members.length;
+    },
+    [votes, members.length],
+  );
+
+  async function castVote(tp: TripPlace, value: VoteValue) {
+    if (!userId) return;
+    const sb = supabase();
+    const mine = votes.find((v) => v.trip_place_id === tp.id && v.user_id === userId);
+    const others = (list: Vote[]) => list.filter((v) => !(v.trip_place_id === tp.id && v.user_id === userId));
+    if (mine?.value === value) {
+      setVotes(others);
+      const { error } = await sb.from("votes").delete().match({ trip_place_id: tp.id, user_id: userId });
+      if (error) {
+        setError(errorText(error));
+        loadVotes();
+      }
+      return;
+    }
+    const row = { trip_place_id: tp.id, user_id: userId, trip_id: id, value };
+    setVotes((list) => [...others(list), row]);
+    const { error } = await sb.from("votes").upsert(row, { onConflict: "trip_place_id,user_id" });
+    if (error) {
+      setError(errorText(error));
+      loadVotes();
+    }
+  }
+
+  async function addPlace(place: Place) {
+    if (!trip) return;
+    if (place.id === trip.main_place_id) throw new Error(`${place.name} is the trip's main destination already.`);
+    if (tripPlaces.some((tp) => tp.place_id === place.id)) throw new Error(`${place.name} is already on the list.`);
+    const { error } = await supabase().from("trip_places").insert({ trip_id: id, place_id: place.id, source: "name" });
+    if (error) throw error;
+    await Promise.all([loadPlaces(), loadVotes()]);
+  }
+
+  async function removePlace(tp: TripPlace) {
+    if (!window.confirm(`Remove ${tp.place.name} from the list? Its votes go too.`)) return;
+    const { error } = await supabase().from("trip_places").delete().eq("id", tp.id);
+    if (error) return setError(errorText(error));
+    await Promise.all([loadPlaces(), loadVotes(), loadMessages()]);
+  }
+
+  async function sendMessage(body: string) {
+    const { data, error } = await supabase().from("messages").insert({ trip_id: id, body }).select("*").single();
+    if (error) throw error;
+    const m = data as Message;
+    setMessages((list) => (list.some((x) => x.id === m.id) ? list : [...list, m]));
+  }
+
+  if (me.status !== "in" || needsLogin || trip === undefined) {
+    return (
+      <main className="page">
+        {error ? (
+          <div className="notice err" role="alert">
+            {error}
+          </div>
+        ) : (
+          <p className="hint">Opening the trip room…</p>
+        )}
+      </main>
+    );
+  }
+
+  if (trip === null) {
+    return (
+      <>
+        <TopBar title="Trip not found" />
+        <main className="page">
+          <div className="panel">
+            <p style={{ marginTop: 0 }}>This trip doesn&apos;t exist, or you&apos;re not in it yet. Ask a friend for the invite link.</p>
+            <Link href="/" className="ghost">
+              Go to your trips
+            </Link>
+          </div>
+        </main>
+      </>
+    );
+  }
+
+  const myRole = people[userId!]?.role;
+  const days = tripDays(trip.start_date, trip.end_date);
+  const meta = [
+    trip.main.name,
+    dateRange(trip.start_date, trip.end_date),
+    days ? `${days} days` : null,
+    trip.start_city ? `from ${trip.start_city}` : null,
+    trip.budget_cap_inr ? `cap ${inr(trip.budget_cap_inr)} each` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const numbered = tripPlaces.map((tp, i) => ({ tp, n: i + 1 }));
+  const shortCount = tripPlaces.filter(shortlisted).length;
+  const roster = members.map((m) => people[m.user_id]).filter(Boolean);
+  const hilly = isHilly(trip.main);
+
+  return (
+    <>
+      <TopBar
+        title={trip.name}
+        meta={meta}
+        aside={<Flags people={roster.map((p) => ({ id: p.id, name: p.name }))} />}
+      />
+      <main className="wrap">
+        <section>
+          <InviteBar code={trip.invite_code} tripName={trip.name} memberCount={members.length} />
+
+          <div className="tabs" role="tablist" aria-label="Trip room">
+            <button role="tab" aria-selected={tab === "chat"} onClick={() => setTab("chat")}>
+              Chat
+            </button>
+            <button role="tab" aria-selected={tab === "places"} onClick={() => setTab("places")}>
+              Places
+              <b>
+                {shortCount}/{tripPlaces.length}
+              </b>
+            </button>
+          </div>
+
+          {error ? (
+            <div className="notice err" role="alert">
+              {error}{" "}
+              <button type="button" className="ghost" style={{ minHeight: 32, marginLeft: 8 }} onClick={() => setError(null)}>
+                Dismiss
+              </button>
+            </div>
+          ) : null}
+
+          {tab === "chat" ? (
+            <ChatPanel
+              meId={userId!}
+              messages={messages}
+              people={people}
+              numbered={numbered}
+              main={trip.main}
+              hilly={hilly}
+              onSend={sendMessage}
+              onOpenPlaces={() => setTab("places")}
+            />
+          ) : (
+            <PlacesPanel
+              meId={userId!}
+              isAdmin={myRole === "admin"}
+              main={trip.main}
+              hilly={hilly}
+              numbered={numbered}
+              votes={votes}
+              people={people}
+              memberCount={members.length}
+              shortlisted={shortlisted}
+              onVote={castVote}
+              onAdd={addPlace}
+              onRemove={removePlace}
+            />
+          )}
+          <p className="small">
+            Distances are straight-line × 1.4 and drive times assume about {hilly ? 28 : 40} km/h, so treat them as rough.
+          </p>
+        </section>
+
+        <aside className="mapcard">
+          <h2>Your places around {trip.main.name}</h2>
+          <p>Numbers match the Places list.</p>
+          <div className="mapbox">
+            <TripMap
+              home={trip.main}
+              pins={numbered.map(({ tp, n }) => ({
+                id: tp.id,
+                n,
+                name: tp.place.name,
+                lat: tp.place.lat,
+                lng: tp.place.lng,
+                on: shortlisted(tp),
+              }))}
+            />
+          </div>
+          <div className="legend">
+            <span>
+              <i style={{ background: "var(--acc)" }} />
+              Shortlisted
+            </span>
+            <span>
+              <i style={{ border: "2px solid var(--acc)" }} />
+              Suggested
+            </span>
+            <span>
+              <i style={{ background: "var(--ink)" }} />
+              {trip.main.name}
+            </span>
+          </div>
+        </aside>
+      </main>
+    </>
+  );
+}
