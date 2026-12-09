@@ -5,7 +5,7 @@ let client: SupabaseClient | null = null;
 export const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const SUPABASE_KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "";
 
-/** True when the app talks to the local Supabase stack, where test phone numbers work. */
+/** True when the app talks to the local Supabase stack (the sign-in screen then shows the test PIN). */
 export const IS_LOCAL_SUPABASE = /\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(SUPABASE_URL);
 
 /** The browser Supabase client. Row level security decides what each person can read and write. */

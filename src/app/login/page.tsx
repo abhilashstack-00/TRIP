@@ -5,7 +5,7 @@ import { LoginFlow } from "./LoginFlow";
 export default function LoginPage() {
   return (
     <>
-      <TopBar title="Sign in" meta="We send a one-time code to your phone. No passwords." />
+      <TopBar title="Sign in" meta="Pick your number and type your PIN." />
       <main className="page">
         <Suspense fallback={<p className="hint">Loading…</p>}>
           <LoginFlow />

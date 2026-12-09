@@ -698,3 +698,47 @@ a {
     padding: 0 6px;
   }
 }
+
+/* Sign-in: pick your friend number */
+.friend-pick {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.friend-pick legend {
+  font: 700 20px/1.2 var(--font-unbounded), var(--font-hind), sans-serif;
+  margin-bottom: 12px;
+  padding: 0;
+}
+.friend-pick > div {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+.friend-pick label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 56px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--soft);
+  font: 700 20px var(--font-unbounded), sans-serif;
+  cursor: pointer;
+}
+.friend-pick label.on {
+  background: var(--acc);
+  border-color: var(--acc);
+  color: var(--on-acc);
+}
+.friend-pick input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.friend-pick label:has(input:focus-visible) {
+  outline: 3px solid var(--acc);
+  outline-offset: 2px;
+}

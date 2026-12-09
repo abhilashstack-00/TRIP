@@ -13,7 +13,7 @@ export async function userFromRequest(request: Request): Promise<User | null> {
   return error ? null : data.user;
 }
 
-export const OUTSIDE_USER_AGENT = "KKSquad/0.1 (group trip planner, development)";
+export const OUTSIDE_USER_AGENT = "KKSquad/0.1 (private group trip planner)";
 
 /** Reads a latitude/longitude pair from query parameters and checks it falls in a box around India. */
 export function readPoint(params: URLSearchParams): { lat: number; lng: number } | null {

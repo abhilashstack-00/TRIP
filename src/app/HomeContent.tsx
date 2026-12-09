@@ -49,9 +49,9 @@ export function HomeContent() {
   if (me.status === "out") {
     return (
       <div className="panel">
-        <h2 style={{ fontSize: 22 }}>Start with your phone number</h2>
+        <h2 style={{ fontSize: 22 }}>Sign in to plan together</h2>
         <p className="sub" style={{ margin: "8px 0 16px" }}>
-          Sign in with a one-time code, then create a trip and share the invite link in your WhatsApp group.
+          Pick your friend number and type your PIN, then create a trip and share the invite link in your WhatsApp group.
         </p>
         <Link href="/login" className="ghost btn" style={{ background: "var(--acc)", color: "var(--on-acc)", border: 0 }}>
           Sign in

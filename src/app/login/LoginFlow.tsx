@@ -7,163 +7,114 @@ import { errorText, IS_LOCAL_SUPABASE, supabase } from "@/lib/supabase";
 import { useMe } from "@/lib/session";
 import { safeNext } from "@/lib/format";
 
+// Five friend accounts, named 1 to 5 (see supabase/migrations/*_friend_accounts.sql).
+// Behind the scenes friend N signs in with email friendN@kksquad.example and password "kksquad-pin-<PIN>".
+const FRIENDS = [1, 2, 3, 4, 5];
+const LAST_FRIEND = "kk-squad:last-friend";
+
+const emailFor = (n: number) => `friend${n}@kksquad.example`;
+const passwordFor = (pin: string) => `kksquad-pin-${pin}`;
+
 export function LoginFlow() {
   use(browser("Sign-in happens in the browser."));
   const me = useMe();
   const router = useRouter();
   const next = safeNext(useSearchParams().get("next"));
 
-  const [digits, setDigits] = useState("");
-  const [sentTo, setSentTo] = useState<string | null>(null);
-  const [code, setCode] = useState("");
-  const [name, setName] = useState("");
+  const [friend, setFriend] = useState<number | null>(() => {
+    const saved = Number(localStorage.getItem(LAST_FRIEND));
+    return FRIENDS.includes(saved) ? saved : null;
+  });
+  const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const done = me.status === "in" && !!me.profile.name;
+  const signedIn = me.status === "in";
+  const named = signedIn && !!me.profile.name;
+
   useEffect(() => {
-    if (done) router.replace(next);
-  }, [done, next, router]);
+    if (named) router.replace(next);
+  }, [named, next, router]);
 
-  async function sendCode(e: FormEvent) {
+  // Every friend account has a name (its number). If one ever lacks it, fill it in from the account.
+  useEffect(() => {
+    if (me.status !== "in" || me.profile.name) return;
+    const n = /^friend(\d)@/.exec(me.session.user.email ?? "")?.[1];
+    if (!n) return;
+    supabase()
+      .from("profiles")
+      .update({ name: n })
+      .eq("id", me.session.user.id)
+      .then(() => me.refreshProfile());
+  }, [me]);
+
+  async function signIn(e: FormEvent) {
     e.preventDefault();
-    const phone = "+91" + digits;
+    if (!friend) return;
     setBusy(true);
     setError(null);
-    const { error } = await supabase().auth.signInWithOtp({ phone });
+    const { error } = await supabase().auth.signInWithPassword({ email: emailFor(friend), password: passwordFor(pin) });
     setBusy(false);
-    if (error) return setError(errorText(error));
-    setSentTo(phone);
-  }
-
-  async function verify(e: FormEvent) {
-    e.preventDefault();
-    if (!sentTo) return;
-    setBusy(true);
-    setError(null);
-    const { error } = await supabase().auth.verifyOtp({ phone: sentTo, token: code, type: "sms" });
-    setBusy(false);
-    if (error) setError(errorText(error, "That code didn't work. Check it and try again."));
-  }
-
-  async function saveName(e: FormEvent) {
-    e.preventDefault();
-    if (me.status !== "in") return;
-    setBusy(true);
-    setError(null);
-    const { error } = await supabase().from("profiles").update({ name: name.trim() }).eq("id", me.session.user.id);
     if (error) {
-      setBusy(false);
-      return setError(errorText(error));
+      return setError(
+        error.code === "invalid_credentials"
+          ? `That PIN didn't work for friend ${friend}. Check it and try again.`
+          : errorText(error),
+      );
     }
-    await me.refreshProfile();
-    setBusy(false);
+    localStorage.setItem(LAST_FRIEND, String(friend));
   }
 
-  if (me.status === "loading" || done) return <p className="hint">Loading…</p>;
-
-  const errorBox = error ? (
-    <div className="notice err" role="alert" style={{ marginTop: 12 }}>
-      {error}
-    </div>
-  ) : null;
-
-  if (me.status === "in") {
-    return (
-      <form className="panel" onSubmit={saveName} style={{ display: "grid", gap: 14 }}>
-        <h2 style={{ fontSize: 22 }}>What should your friends call you?</h2>
-        <label className="field">
-          Your name
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            maxLength={40}
-            autoComplete="given-name"
-            placeholder="Mani"
-            autoFocus
-          />
-        </label>
-        <div>
-          <button className="btn" disabled={busy || !name.trim()}>
-            {busy ? "Saving…" : "Continue"}
-          </button>
-        </div>
-        {errorBox}
-      </form>
-    );
-  }
-
-  if (sentTo) {
-    return (
-      <form className="panel" onSubmit={verify} style={{ display: "grid", gap: 14 }}>
-        <h2 style={{ fontSize: 22 }}>Enter the code</h2>
-        <p className="sub" style={{ margin: 0 }}>
-          We sent a 6-digit code to {sentTo.replace(/^\+91/, "+91 ")}.
-        </p>
-        <label className="field">
-          One-time code
-          <input
-            value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            placeholder="123456"
-            autoFocus
-          />
-        </label>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button className="btn" disabled={busy || code.length !== 6}>
-            {busy ? "Checking…" : "Sign in"}
-          </button>
-          <button
-            type="button"
-            className="ghost"
-            onClick={() => {
-              setSentTo(null);
-              setCode("");
-              setError(null);
-            }}
-          >
-            Change number
-          </button>
-        </div>
-        {errorBox}
-      </form>
-    );
-  }
+  if (me.status === "loading" || signedIn) return <p className="hint">Loading…</p>;
 
   return (
-    <form className="panel" onSubmit={sendCode} style={{ display: "grid", gap: 14 }}>
-      <h2 style={{ fontSize: 22 }}>Your mobile number</h2>
+    <form className="panel" onSubmit={signIn} style={{ display: "grid", gap: 16 }}>
+      <fieldset className="friend-pick">
+        <legend>Which friend are you?</legend>
+        <div>
+          {FRIENDS.map((n) => (
+            <label key={n} className={friend === n ? "on" : undefined}>
+              <input
+                type="radio"
+                name="friend"
+                value={n}
+                checked={friend === n}
+                onChange={() => {
+                  setFriend(n);
+                  setError(null);
+                }}
+              />
+              {n}
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <label className="field">
-        Indian mobile number
-        <span style={{ display: "flex", gap: 8 }}>
-          <span className="ghost" aria-hidden="true" style={{ minHeight: 48 }}>
-            +91
-          </span>
-          <input
-            style={{ flex: 1 }}
-            value={digits}
-            onChange={(e) => setDigits(e.target.value.replace(/\D/g, "").slice(0, 10))}
-            inputMode="numeric"
-            autoComplete="tel-national"
-            placeholder="98765 43210"
-            aria-label="10-digit mobile number"
-            autoFocus
-          />
-        </span>
+        PIN
+        <input
+          type="password"
+          value={pin}
+          onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 8))}
+          inputMode="numeric"
+          autoComplete="current-password"
+          placeholder="4 digits"
+        />
       </label>
       <div>
-        <button className="btn" disabled={busy || !/^[6-9]\d{9}$/.test(digits)}>
-          {busy ? "Sending…" : "Send code"}
+        <button className="btn" disabled={busy || !friend || pin.length < 4}>
+          {busy ? "Signing in…" : friend ? `Sign in as ${friend}` : "Sign in"}
         </button>
       </div>
       {IS_LOCAL_SUPABASE ? (
         <p className="sub" style={{ margin: 0 }}>
-          Local test mode: use 90000 00001 to 90000 00005 with the code 123456. No SMS is sent.
+          Local test mode: every friend&apos;s PIN is 1234.
         </p>
       ) : null}
-      {errorBox}
+      {error ? (
+        <div className="notice err" role="alert">
+          {error}
+        </div>
+      ) : null}
     </form>
   );
 }

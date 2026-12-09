@@ -8,7 +8,7 @@ The product design doc and the clickable prototype live as Claude artifacts; thi
 
 This is the first slice of the roadmap (weeks 1 to 2):
 
-- **Phone sign-in** with a one-time code (Supabase Auth), then a name.
+- **Sign-in for one group of friends**: five accounts named **1** to **5**, each with a PIN (1234 to start). Nobody else can sign up.
 - **Trip rooms**: create a trip (destination, dates, budget cap, start city); you become its admin.
 - **Invites**: copy the link or share it on WhatsApp. Friends join from `/join/<code>`. Up to 8 people per trip.
 - **Group chat**, live for everyone in the room.
@@ -37,11 +37,28 @@ npm run dev
 
 Open http://localhost:3000 (or whichever port the dev server prints).
 
-**Test sign-in:** locally, no SMS is sent. Use the numbers **90000 00001** to **90000 00005** with the code **123456** (set in `supabase/config.jsonc`).
+**Sign-in:** pick friend 1 to 5 and type the PIN **1234**. The accounts come from `supabase/migrations/20261210090000_friend_accounts.sql`, which also shows how to change a PIN.
 
 **Two friends in one browser:** sign-ins are stored per site address, so open `http://localhost:3000` as one person and `http://127.0.0.1:3000` as another to try the room together.
 
 Supabase Studio, a database UI, runs at http://127.0.0.1:54323.
+
+## Put it online (free)
+
+The site runs on **Vercel** and the database on **Supabase**, both on free plans.
+
+1. **Supabase:** sign in at [supabase.com](https://supabase.com), create a project (region: South Asia, Mumbai) and keep its database password somewhere safe.
+2. **Database:** from this folder, run these. `link` asks for the database password; `db push` creates the tables, the five friend accounts and the sample places.
+   ```bash
+   npx supabase login
+   npx supabase link --project-ref <your project ref>
+   npx supabase db push --include-seed
+   ```
+3. **Block new signups:** in the Supabase dashboard, Authentication → Sign In / Providers → turn off **Allow new users to sign up**.
+4. **Vercel:** sign in at [vercel.com](https://vercel.com) with GitHub, choose Add New → Project and import this repository. Add two environment variables from Supabase (Project Settings → API Keys and Data API): `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Deploy.
+5. Send the site link to your friends. Each one picks their number and types the PIN.
+
+Every push to `master` redeploys the site.
 
 ## How it's put together
 
@@ -62,7 +79,7 @@ To reset the local database (re-run migrations and the seed): `npx supabase db r
 
 ## Before going live
 
-- **SMS:** phone sign-in needs a real SMS provider (Twilio, MessageBird, Vonage or Textlocal) on the hosted Supabase project. `supabase/config.jsonc` has placeholder Twilio values so the local test numbers work.
+- **Sign-in** is deliberately simple: five shared-PIN accounts for one friend group. The PIN is in this public repo, so change it (see the migration) if the site link spreads beyond your friends. Phone OTP sign-in would need an SMS provider (Twilio, MSG91 and similar).
 - **Place search** uses OpenStreetMap's Nominatim, which needs no key but only allows light use. Swap it for Google Places or Ola Maps, as the design doc plans.
 - **Hidden gems** uses the free Wikidata query service and Wikipedia's page-view counts, cached for a day per area. Both ask for light, polite use; at real traffic, precompute gems per destination instead of on demand. YouTube and Reddit counts could be added with their APIs (each needs a key); Instagram has no public API for this, so the app links to a search there instead.
 - **Map tiles** come from tile.openstreetmap.org, also for light use only. Switch to a keyed tile provider.
