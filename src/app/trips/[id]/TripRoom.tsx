@@ -7,12 +7,17 @@ import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { browser } from "react-dom";
 import { Flags } from "@/components/Flags";
 import { TopBar } from "@/components/TopBar";
+import type { GemArea, Spot } from "@/components/TripMap";
+import { PLACE_COLUMNS } from "@/lib/columns";
 import { errorText, supabase } from "@/lib/supabase";
 import { useMe } from "@/lib/session";
 import { dateRange, inr, tripDays } from "@/lib/format";
-import { isHilly } from "@/lib/geo";
-import type { Member, Message, Place, Profile, Trip, TripPlace, Vote, VoteValue } from "@/lib/types";
+import { filterGems, useGems, type GemFilter } from "@/lib/gems";
+import { isHilly, straightKm } from "@/lib/geo";
+import { api, saveGem, savePlace } from "@/lib/places";
+import type { FoundPlace, Gem, Member, Message, Place, PlaceSource, Profile, Trip, TripPlace, Vote, VoteValue } from "@/lib/types";
 import { ChatPanel } from "./ChatPanel";
+import { GemsPanel } from "./GemsPanel";
 import { PlacesPanel } from "./PlacesPanel";
 import { InviteBar } from "./InviteBar";
 
@@ -20,8 +25,6 @@ const TripMap = dynamic(() => import("@/components/TripMap"), {
   ssr: false,
   loading: () => <div className="mapbox" aria-hidden="true" />,
 });
-
-const PLACE_COLUMNS = "id, name, type, state, district, lat, lng, hype_score, crowd_level, avg_entry_inr";
 
 export type RoomPerson = { id: string; name: string; index: number; role: Member["role"] };
 
@@ -36,7 +39,10 @@ export function TripRoom({ id }: { id: string }) {
   const [tripPlaces, setTripPlaces] = useState<TripPlace[]>([]);
   const [votes, setVotes] = useState<Vote[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
-  const [tab, setTab] = useState<"chat" | "places">("chat");
+  const [tab, setTab] = useState<"chat" | "places" | "gems">("chat");
+  const [gemCentre, setGemCentre] = useState<Spot | null>(null);
+  const [gemRadius, setGemRadius] = useState(40);
+  const [gemFilter, setGemFilter] = useState<GemFilter>({ group: "all", mode: "famous" });
   const [error, setError] = useState<string | null>(null);
 
   const userId = me.status === "in" ? me.session.user.id : null;
@@ -187,14 +193,51 @@ export function TripRoom({ id }: { id: string }) {
     }
   }
 
-  async function addPlace(place: Place) {
+  async function addPlace(place: Place, source: PlaceSource = "name", note?: string) {
     if (!trip) return;
     if (place.id === trip.main_place_id) throw new Error(`${place.name} is the trip's main destination already.`);
     if (tripPlaces.some((tp) => tp.place_id === place.id)) throw new Error(`${place.name} is already on the list.`);
-    const { error } = await supabase().from("trip_places").insert({ trip_id: id, place_id: place.id, source: "name" });
+    const { error } = await supabase()
+      .from("trip_places")
+      .insert({ trip_id: id, place_id: place.id, source, note: note ?? null });
     if (error) throw error;
     await Promise.all([loadPlaces(), loadVotes()]);
   }
+
+  // Map taps and Hidden gems.
+  const lookupSpot = useCallback(
+    (lat: number, lng: number) =>
+      api<{ place: FoundPlace }>(`/api/places/reverse?lat=${lat.toFixed(5)}&lng=${lng.toFixed(5)}`).then((b) => b.place),
+    [],
+  );
+
+  async function addSpot(found: FoundPlace) {
+    await addPlace(await savePlace(found), "map");
+  }
+
+  async function addGem(gem: Gem) {
+    await addPlace(await saveGem(gem), "gem");
+  }
+
+  function gemsNear(spot: Spot) {
+    setGemCentre(spot);
+    setTab("gems");
+  }
+
+  const gemArea: GemArea | null =
+    trip && tab === "gems" ? { ...(gemCentre ?? { name: trip.main.name, lat: trip.main.lat, lng: trip.main.lng }), radiusKm: gemRadius } : null;
+  const gemState = useGems(gemArea);
+
+  /** A gem is on the list when the same Wikidata place, or a place with its name close by, is already there. */
+  const gemOnList = useCallback(
+    (gem: Gem) =>
+      tripPlaces.some(
+        (tp) =>
+          tp.place.wikidata_id === gem.id ||
+          (tp.place.name.toLowerCase() === gem.name.toLowerCase() && straightKm(tp.place, gem) < 3),
+      ),
+    [tripPlaces],
+  );
 
   async function removePlace(tp: TripPlace) {
     if (!window.confirm(`Remove ${tp.place.name} from the list? Its votes go too.`)) return;
@@ -256,6 +299,11 @@ export function TripRoom({ id }: { id: string }) {
   const shortCount = tripPlaces.filter(shortlisted).length;
   const roster = members.map((m) => people[m.user_id]).filter(Boolean);
   const hilly = isHilly(trip.main);
+  const centres: Spot[] = [
+    { name: trip.main.name, lat: trip.main.lat, lng: trip.main.lng },
+    ...tripPlaces.map((tp) => ({ name: tp.place.name, lat: tp.place.lat, lng: tp.place.lng })),
+  ];
+  const shownGems = gemArea ? filterGems(gemState.gems, gemFilter).slice(0, 40) : [];
 
   return (
     <>
@@ -277,6 +325,9 @@ export function TripRoom({ id }: { id: string }) {
               <b>
                 {shortCount}/{tripPlaces.length}
               </b>
+            </button>
+            <button role="tab" aria-selected={tab === "gems"} onClick={() => setTab("gems")}>
+              Hidden gems
             </button>
           </div>
 
@@ -300,6 +351,21 @@ export function TripRoom({ id }: { id: string }) {
               onSend={sendMessage}
               onOpenPlaces={() => setTab("places")}
             />
+          ) : tab === "gems" && gemArea ? (
+            <GemsPanel
+              main={trip.main}
+              hilly={hilly}
+              area={gemArea}
+              centres={centres}
+              onCentre={setGemCentre}
+              onRadius={setGemRadius}
+              filter={gemFilter}
+              onFilter={setGemFilter}
+              state={gemState}
+              shown={shownGems}
+              onList={gemOnList}
+              onAdd={addGem}
+            />
           ) : (
             <PlacesPanel
               meId={userId!}
@@ -322,11 +388,17 @@ export function TripRoom({ id }: { id: string }) {
         </section>
 
         <aside className="mapcard">
-          <h2>Your places around {trip.main.name}</h2>
-          <p>Numbers match the Places list.</p>
+          <h2>{gemArea ? `Hidden gems around ${gemArea.name}` : `Your places around ${trip.main.name}`}</h2>
+          <p>Tap anywhere on the map to add that spot. Numbers match the Places list.</p>
           <div className="mapbox">
             <TripMap
               home={trip.main}
+              gems={shownGems.map((g) => ({ ...g, added: gemOnList(g) }))}
+              area={gemArea}
+              lookup={lookupSpot}
+              onAddSpot={addSpot}
+              onAddGem={addGem}
+              onGemsNear={gemsNear}
               pins={numbered.map(({ tp, n }) => ({
                 id: tp.id,
                 n,
@@ -350,6 +422,12 @@ export function TripRoom({ id }: { id: string }) {
               <i style={{ background: "var(--ink)" }} />
               {trip.main.name}
             </span>
+            {gemArea ? (
+              <span>
+                <i style={{ background: "var(--gem)" }} />
+                Hidden gem
+              </span>
+            ) : null}
           </div>
         </aside>
       </main>

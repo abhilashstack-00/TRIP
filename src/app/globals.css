@@ -364,6 +364,52 @@ a {
   color: var(--on-acc);
   font-weight: 600;
 }
+.num.buzz {
+  border-color: var(--gem);
+  color: var(--gem);
+  font-size: 12px;
+}
+.card.gem h3 {
+  overflow-wrap: anywhere;
+}
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 4px;
+  font-size: 15px;
+}
+.links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+}
+.gem-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.chips button {
+  min-height: 36px;
+  padding: 0 12px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--mute);
+}
+.chips button[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
+}
 .cost {
   font-weight: 600;
   white-space: nowrap;
@@ -492,7 +538,21 @@ a {
   background: var(--ink);
   border-color: var(--bg);
 }
+.pin.gem {
+  width: 16px;
+  height: 16px;
+  background: var(--gem);
+  border: 2px solid var(--bg);
+}
+.gem-area {
+  stroke: var(--gem);
+  stroke-width: 2;
+  stroke-dasharray: 6 6;
+  fill: var(--gem);
+  fill-opacity: 0.05;
+}
 .leaflet-container {
+  cursor: crosshair;
   background: var(--map);
   font-family: var(--font-hind), sans-serif;
 }
@@ -508,6 +568,50 @@ a {
 }
 .leaflet-tooltip-top::before {
   border-top-color: var(--line);
+}
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  box-shadow: 0 4px 16px #000a;
+}
+.leaflet-popup-content {
+  margin: 12px 14px;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.leaflet-container a.leaflet-popup-close-button {
+  color: var(--mute);
+  width: 32px;
+  height: 32px;
+  font-size: 20px;
+}
+.pop {
+  display: grid;
+  gap: 8px;
+  min-width: 190px;
+}
+.pop b {
+  font-size: 16px;
+  padding-right: 18px;
+}
+.pop p {
+  margin: 0;
+}
+.pop-sub {
+  color: var(--mute);
+}
+.pop-ok {
+  color: var(--ok);
+  font-weight: 600;
+}
+.pop-err {
+  color: var(--bad);
+}
+.pop .btn,
+.pop .ghost {
+  min-height: 40px;
 }
 .leaflet-control-attribution {
   background: #13231fcc !important;

@@ -2,7 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 import { errorText, supabase } from "@/lib/supabase";
-import { roadKm } from "@/lib/geo";
+import { roadKm, straightKm } from "@/lib/geo";
+import { api, savePlace } from "@/lib/places";
 import type { FoundPlace, Place } from "@/lib/types";
 
 type Props = {
@@ -16,16 +17,17 @@ type Props = {
   label: string;
 };
 
+type Option = { key: string; name: string; where: string; pick: () => Promise<Place> };
+
 type Stage =
   | { kind: "idle" }
   | { kind: "busy" }
-  | { kind: "ours"; query: string; results: Place[] }
-  | { kind: "india"; query: string; results: FoundPlace[] }
+  | { kind: "results"; query: string; options: Option[]; indiaFailed: boolean }
   | { kind: "error"; text: string };
 
-const PLACE_COLUMNS = "id, name, type, state, district, lat, lng, hype_score, crowd_level, avg_entry_inr";
+type OurPlace = Place & { osm_id?: string | null };
 
-/** Add a place by name: our own place list first, then a search across India. */
+/** Add any place in India by name: our own place list and an India-wide search, side by side. */
 export function PlaceSearch({ onPick, near, placeholder, buttonLabel = "Find", label }: Props) {
   const [query, setQuery] = useState("");
   const [stage, setStage] = useState<Stage>({ kind: "idle" });
@@ -36,32 +38,51 @@ export function PlaceSearch({ onPick, near, placeholder, buttonLabel = "Find", l
     return [bits, far].filter(Boolean).join(" · ");
   };
 
-  async function searchOurs(e: FormEvent) {
+  async function search(e: FormEvent) {
     e.preventDefault();
     const q = query.trim();
     if (q.length < 2) return;
     setStage({ kind: "busy" });
-    const { data, error } = await supabase().rpc("search_places", { p_query: q, p_limit: 6 });
-    if (error) return setStage({ kind: "error", text: errorText(error) });
-    if (!data?.length) return searchIndia(q);
-    setStage({ kind: "ours", query: q, results: data as Place[] });
-  }
 
-  async function searchIndia(q: string) {
-    setStage({ kind: "busy" });
-    const { data } = await supabase().auth.getSession();
-    const res = await fetch(`/api/places/search?q=${encodeURIComponent(q)}`, {
-      headers: { authorization: `Bearer ${data.session?.access_token ?? ""}` },
+    const [ours, india] = await Promise.allSettled([
+      supabase()
+        .rpc("search_places", { p_query: q, p_limit: 6 })
+        .then(({ data, error }) => {
+          if (error) throw error;
+          return (data ?? []) as OurPlace[];
+        }),
+      api<{ results: FoundPlace[] }>(`/api/places/search?q=${encodeURIComponent(q)}`, "Search failed. Try again.").then(
+        (b) => b.results,
+      ),
+    ]);
+    if (ours.status === "rejected" && india.status === "rejected") {
+      return setStage({ kind: "error", text: errorText(india.reason) });
+    }
+
+    const saved = ours.status === "fulfilled" ? ours.value : [];
+    const found = india.status === "fulfilled" ? india.value : [];
+    // Skip India results that are already in our list (same map id, or same name close by).
+    const fresh = found.filter(
+      (f) =>
+        !saved.some(
+          (p) => (f.osm_id && p.osm_id === f.osm_id) || (p.name.toLowerCase() === f.name.toLowerCase() && straightKm(p, f) < 5),
+        ),
+    );
+    setStage({
+      kind: "results",
+      query: q,
+      indiaFailed: india.status === "rejected",
+      options: [
+        ...saved.map((p) => ({ key: p.id, name: p.name, where: where(p), pick: async () => p as Place })),
+        ...fresh.map((f) => ({ key: f.osm_id ?? f.label, name: f.name, where: where(f), pick: () => savePlace(f) })),
+      ],
     });
-    const body = (await res.json().catch(() => ({}))) as { results?: FoundPlace[]; error?: string };
-    if (!res.ok) return setStage({ kind: "error", text: body.error ?? "Search failed. Try again." });
-    setStage({ kind: "india", query: q, results: body.results ?? [] });
   }
 
-  async function pick(place: Place) {
+  async function choose(option: Option) {
     setStage({ kind: "busy" });
     try {
-      await onPick(place);
+      await onPick(await option.pick());
       setQuery("");
       setStage({ kind: "idle" });
     } catch (err) {
@@ -69,34 +90,13 @@ export function PlaceSearch({ onPick, near, placeholder, buttonLabel = "Find", l
     }
   }
 
-  async function pickFound(found: FoundPlace) {
-    setStage({ kind: "busy" });
-    const sb = supabase();
-    const existing = await sb.from("places").select(PLACE_COLUMNS).eq("osm_id", found.osm_id).maybeSingle();
-    if (existing.data) return pick(existing.data as Place);
-
-    const { data, error } = await sb
-      .from("places")
-      .insert({
-        name: found.name,
-        type: found.type,
-        state: found.state,
-        district: found.district,
-        lat: found.lat,
-        lng: found.lng,
-        osm_id: found.osm_id,
-      })
-      .select(PLACE_COLUMNS)
-      .single();
-    if (error) return setStage({ kind: "error", text: errorText(error) });
-    return pick(data as Place);
-  }
-
   const busy = stage.kind === "busy";
+  // In the trip room there's a map to tap; on the new-trip form there isn't.
+  const orTap = near ? ", or tap the spot on the map" : "";
 
   return (
     <div>
-      <form className="addbar" onSubmit={searchOurs}>
+      <form className="addbar" onSubmit={search}>
         <input
           aria-label={label}
           placeholder={placeholder ?? "Place name"}
@@ -118,38 +118,18 @@ export function PlaceSearch({ onPick, near, placeholder, buttonLabel = "Find", l
         </div>
       ) : null}
 
-      {stage.kind === "ours" ? (
-        <div className="notice" style={{ marginTop: 10 }}>
-          <b>Which place is it?</b>
-          <div className="opts">
-            {stage.results.map((p) => (
-              <button key={p.id} type="button" className="ghost" onClick={() => pick(p)} style={{ whiteSpace: "normal", textAlign: "left" }}>
-                <span>
-                  {p.name}
-                  <span className="sub" style={{ display: "block", fontWeight: 400 }}>
-                    {where(p)}
-                  </span>
-                </span>
-              </button>
-            ))}
-            <button type="button" className="ghost" onClick={() => searchIndia(stage.query)}>
-              Not here? Search all of India
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {stage.kind === "india" ? (
-        stage.results.length ? (
+      {stage.kind === "results" ? (
+        stage.options.length ? (
           <div className="notice" style={{ marginTop: 10 }}>
-            <b>Found in India.</b> Which one is it?
+            <b>Which place is it?</b>
+            {stage.indiaFailed ? " (The India-wide search didn't answer, so these are from places friends saved.)" : null}
             <div className="opts">
-              {stage.results.map((p) => (
-                <button key={p.osm_id} type="button" className="ghost" onClick={() => pickFound(p)} style={{ whiteSpace: "normal", textAlign: "left" }}>
+              {stage.options.map((o) => (
+                <button key={o.key} type="button" className="ghost" onClick={() => choose(o)} style={{ whiteSpace: "normal", textAlign: "left" }}>
                   <span>
-                    {p.name}
+                    {o.name}
                     <span className="sub" style={{ display: "block", fontWeight: 400 }}>
-                      {where(p)}
+                      {o.where}
                     </span>
                   </span>
                 </button>
@@ -161,8 +141,9 @@ export function PlaceSearch({ onPick, near, placeholder, buttonLabel = "Find", l
           </div>
         ) : (
           <div className="notice err" style={{ marginTop: 10 }} role="alert">
-            No place in India matches “{stage.query}”. KK Squad is for trips inside India, so places abroad can&apos;t be
-            added. Check the spelling or try a nearby town.
+            {stage.indiaFailed
+              ? `The India-wide search isn't answering right now. Try again in a minute${orTap}.`
+              : `No place in India matches “${stage.query}”. KK Squad is for trips inside India, so places abroad can't be added. Check the spelling, try a nearby town${orTap}.`}
           </div>
         )
       ) : null}

@@ -9,6 +9,22 @@ export type Place = {
   hype_score: number | null;
   crowd_level: "Quiet" | "Medium" | "Busy" | null;
   avg_entry_inr: number;
+  wikidata_id: string | null;
+};
+
+/** A well-known place near a point, suggested by Hidden gems. */
+export type Gem = {
+  /** Wikidata id, for example Q1194566. */
+  id: string;
+  name: string;
+  type: string;
+  lat: number;
+  lng: number;
+  /** 1 to 100: how much people look this place up online. */
+  buzz: number;
+  /** English Wikipedia reads over the last 60 days, when it has an article. */
+  reads60d: number | null;
+  wikiUrl: string | null;
 };
 
 export type Trip = {
@@ -37,7 +53,7 @@ export type Profile = {
   name: string | null;
 };
 
-export type PlaceSource = "name" | "reel" | "text" | "gem";
+export type PlaceSource = "name" | "map" | "reel" | "text" | "gem";
 
 export type TripPlace = {
   id: string;
@@ -71,9 +87,10 @@ export type Message = {
   created_at: string;
 };
 
-/** A place found by the India-wide search, not yet saved to our place list. */
+/** A place found by the India-wide search or a map tap, not yet saved to our place list. */
 export type FoundPlace = {
-  osm_id: string;
+  /** OpenStreetMap id such as "node/123"; null for a bare spot tapped on the map. */
+  osm_id: string | null;
   name: string;
   label: string;
   type: string;

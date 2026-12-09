@@ -12,11 +12,12 @@ This is the first slice of the roadmap (weeks 1 to 2):
 - **Trip rooms**: create a trip (destination, dates, budget cap, start city); you become its admin.
 - **Invites**: copy the link or share it on WhatsApp. Friends join from `/join/<code>`. Up to 8 people per trip.
 - **Group chat**, live for everyone in the room.
-- **Add a place by name**: our own place list first, then a search across India. Places abroad can't be added.
+- **Add any place in India**: search by name (places friends saved and an India-wide search, together), or tap anywhere on the map. Places abroad can't be added.
+- **Hidden gems**: well-known spots around the destination, a place on the list, or any spot tapped on the map. Ranked by **buzz**: Wikipedia reads over the last 60 days plus how many languages cover the place. Filter by kind, switch to "Lesser known", and open Instagram, YouTube or Reddit searches for each.
 - **Voting**: Yes, Maybe or Skip. Adding a place counts as your Yes. The shortlist updates live.
-- **Map** of the destination and every place, numbered to match the list, with rough distance and drive time.
+- **Map** of the destination and every place, numbered to match the list, with rough distance and drive time. Gems show as blue dots.
 
-Not built yet: reel and tip parsing, hidden gems, the budget planner, and the Getting there tab.
+Not built yet: reel and tip parsing, the budget planner, and the Getting there tab.
 
 ## Run it locally
 
@@ -52,7 +53,8 @@ Supabase Studio, a database UI, runs at http://127.0.0.1:54323.
 | Supabase client, types, distance maths | `src/lib` |
 | Database schema, access rules and functions | `supabase/migrations` |
 | Sample places | `supabase/seed.sql` |
-| India-wide place search | `src/app/api/places/search/route.ts` |
+| India-wide place search and "what's here?" for map taps | `src/app/api/places/search`, `src/app/api/places/reverse`, `src/lib/osm.ts` |
+| Hidden gems (Wikidata places, Wikipedia read counts) | `src/app/api/gems/route.ts`, `src/lib/gems.ts` |
 
 All data is read and written from the browser with the Supabase client. **Row level security** in the migration decides what each person can see: only the trips they belong to. Creating and joining trips goes through database functions (`create_trip`, `join_trip`), and a trigger keeps each place's shortlist status in step with the votes.
 
@@ -62,6 +64,7 @@ To reset the local database (re-run migrations and the seed): `npx supabase db r
 
 - **SMS:** phone sign-in needs a real SMS provider (Twilio, MessageBird, Vonage or Textlocal) on the hosted Supabase project. `supabase/config.jsonc` has placeholder Twilio values so the local test numbers work.
 - **Place search** uses OpenStreetMap's Nominatim, which needs no key but only allows light use. Swap it for Google Places or Ola Maps, as the design doc plans.
+- **Hidden gems** uses the free Wikidata query service and Wikipedia's page-view counts, cached for a day per area. Both ask for light, polite use; at real traffic, precompute gems per destination instead of on demand. YouTube and Reddit counts could be added with their APIs (each needs a key); Instagram has no public API for this, so the app links to a search there instead.
 - **Map tiles** come from tile.openstreetmap.org, also for light use only. Switch to a keyed tile provider.
 - **Distances** are straight-line × 1.4, and drive times use 28 km/h in the hills or 40 km/h on the plains. A routing API will replace them.
 - All prices, fees and hype scores in the seed are rough samples.

@@ -28,6 +28,7 @@ const VOTE_LABELS: [VoteValue, string][] = [
 
 const SOURCE_LABELS: Record<TripPlace["source"], string> = {
   name: "Typed name",
+  map: "Picked on the map",
   reel: "From a reel",
   text: "From a tip",
   gem: "Hidden gem",
@@ -50,7 +51,7 @@ export function PlacesPanel(props: Props) {
         onPick={onAdd}
       />
       <p className="hint">
-        Search by name; reels and tips come next. A place makes the shortlist with {need} of {memberCount} yes{" "}
+        Search by name, tap the map, or browse Hidden gems. A place makes the shortlist with {need} of {memberCount} yes{" "}
         {need === 1 ? "vote" : "votes"}.
       </p>
 
@@ -78,7 +79,10 @@ export function PlacesPanel(props: Props) {
                 {p.type}, added by {people[tp.added_by]?.name ?? "someone who left"}
               </div>
               {tp.note ? <div>{tp.note}</div> : null}
-              <span className={`tag${tp.source === "reel" ? " reel" : ""}`}>{SOURCE_LABELS[tp.source]}</span>
+              <span className={`tag${tp.source === "reel" || tp.source === "gem" ? " reel" : ""}`}>
+                {SOURCE_LABELS[tp.source]}
+                {tp.source === "gem" && p.hype_score ? `, buzz ${p.hype_score}` : ""}
+              </span>
               {on ? <span className="tag short">Shortlisted</span> : null}
               {p.crowd_level ? <span className="tag">{p.crowd_level}</span> : null}
               <span className="tag">{localWay(km, p.type)}</span>
