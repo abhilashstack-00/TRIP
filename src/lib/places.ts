@@ -50,8 +50,8 @@ export async function savePlace(found: FoundPlace): Promise<Place> {
   );
 }
 
-/** Saves a Hidden gems suggestion to the shared place list, or finds it there. */
-export async function saveGem(gem: Gem): Promise<Place> {
+/** Saves a Wikidata place (a Hidden gems pick or a typed suggestion) to the shared place list, or finds it there. */
+export async function saveGem(gem: Pick<Gem, "id" | "name" | "type" | "lat" | "lng"> & { buzz?: number }): Promise<Place> {
   const saved = await existing("wikidata_id", gem.id);
   if (saved) return saved;
   return insert(
@@ -61,7 +61,7 @@ export async function saveGem(gem: Gem): Promise<Place> {
       lat: gem.lat,
       lng: gem.lng,
       wikidata_id: gem.id,
-      hype_score: gem.buzz,
+      hype_score: gem.buzz ?? null,
     },
     ["wikidata_id", gem.id],
   );

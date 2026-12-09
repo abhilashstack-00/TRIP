@@ -11,7 +11,7 @@ export const GEM_RADII = [20, 40, 70, 100] as const;
 export const GEM_GROUPS: { id: string; label: string; types: string[] }[] = [
   { id: "water", label: "Falls, lakes, beaches", types: ["Waterfall", "Lake", "Beach", "Hot spring", "Island"] },
   { id: "hills", label: "Passes, valleys, views", types: ["Mountain pass", "Valley", "Viewpoint", "Hill station", "Trek", "Cave"] },
-  { id: "villages", label: "Villages", types: ["Village"] },
+  { id: "villages", label: "Villages, towns", types: ["Village", "Town"] },
   { id: "faith", label: "Temples, monasteries", types: ["Temple", "Church", "Mosque", "Monastery"] },
   { id: "heritage", label: "Forts, palaces, museums", types: ["Fort", "Castle", "Palace", "Monument", "Heritage", "Museum", "Landmark"] },
   { id: "nature", label: "Parks, wildlife", types: ["National park", "Nature reserve", "Park", "Garden"] },

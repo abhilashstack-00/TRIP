@@ -277,6 +277,53 @@ a {
   min-height: 44px;
   border-radius: 10px;
 }
+/* Place suggestions while typing */
+.suggest-wrap {
+  position: relative;
+}
+.suggest {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 1100;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 8px 24px #000a;
+  padding: 6px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+.suggest ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.suggest li {
+  display: grid;
+  align-content: center;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.suggest li .sub {
+  font-weight: 400;
+  font-size: 14px;
+}
+.suggest li[aria-selected="true"] {
+  background: var(--line);
+}
+.suggest li.india {
+  color: var(--gem);
+}
+.suggest-head {
+  font-size: 14px;
+  color: var(--mute);
+  padding: 4px 10px 2px;
+}
 .field {
   display: grid;
   gap: 6px;

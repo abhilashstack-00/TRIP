@@ -12,7 +12,7 @@ This is the first slice of the roadmap (weeks 1 to 2):
 - **Trip rooms**: create a trip (destination, dates, budget cap, start city); you become its admin.
 - **Invites**: copy the link or share it on WhatsApp. Friends join from `/join/<code>`. Up to 8 people per trip.
 - **Group chat**, live for everyone in the room.
-- **Add any place in India**: search by name (places friends saved and an India-wide search, together), or tap anywhere on the map. Places abroad can't be added.
+- **Add any place in India**: suggestions appear as you type (places friends saved, plus well-known places within 100 km of the trip, typos forgiven), Enter searches all of India, or tap anywhere on the map. Places abroad can't be added.
 - **Hidden gems**: well-known spots around the destination, a place on the list, or any spot tapped on the map. Ranked by **buzz**: Wikipedia reads over the last 60 days plus how many languages cover the place. Filter by kind, switch to "Lesser known", and open Instagram, YouTube or Reddit searches for each.
 - **Voting**: Yes, Maybe or Skip. Adding a place counts as your Yes. The shortlist updates live.
 - **Map** of the destination and every place, numbered to match the list, with rough distance and drive time. Gems show as blue dots.

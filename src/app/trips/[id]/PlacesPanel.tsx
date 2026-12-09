@@ -48,6 +48,7 @@ export function PlacesPanel(props: Props) {
         placeholder="Place name"
         buttonLabel="Add place"
         near={main}
+        taken={[main, ...numbered.map(({ tp }) => tp.place)]}
         onPick={onAdd}
       />
       <p className="hint">

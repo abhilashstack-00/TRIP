@@ -27,6 +27,14 @@ export type Gem = {
   wikiUrl: string | null;
 };
 
+/** A well-known place near a trip, offered as a suggestion while typing. */
+export type NearbyName = Pick<Gem, "id" | "name" | "type" | "lat" | "lng"> & {
+  /** How many language editions of Wikipedia cover it; ranks the suggestions. */
+  sitelinks: number;
+  /** Other spellings people type, such as Murudeshwara for Murdeshwar. */
+  aliases: string[];
+};
+
 export type Trip = {
   id: string;
   name: string;
