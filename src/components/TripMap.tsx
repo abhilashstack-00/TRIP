@@ -246,7 +246,7 @@ export default function TripMap({ home, pins, gems, area, lookup, onAddSpot, onA
       </Marker>
       {pins.map((p) => (
         <Marker
-          key={p.id}
+          key={`${p.id}:${p.n}`}
           position={[p.lat, p.lng]}
           icon={pinIcon(p.n, p.on)}
           title={`${p.n}. ${p.name}`}

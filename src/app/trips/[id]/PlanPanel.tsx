@@ -187,38 +187,44 @@ export function PlanPanel(props: Props) {
 
   const frozen = locked || busy;
 
-  // Drag and drop: a place onto another day moves it there; onto another place on its own day
-  // reorders the day. `dropAt.before` is the place it would land in front of.
+  // Drag and drop. The day card under the pointer takes the place. Where the day's order matters
+  // (its own day, or a day in a set order) it lands in the gap between places nearest the pointer,
+  // shown by a line; a day in auto order, or the "not on a day" box, works out where it goes.
   const [dragging, setDragging] = useState<string | null>(null);
-  const [dropAt, setDropAt] = useState<{ day: number | null; before: string | null } | null>(null);
-  const over = (day: number | null, before: string | null) =>
-    setDropAt((cur) => (cur?.day === day && cur.before === before ? cur : { day, before }));
+  const [dropAt, setDropAt] = useState<{ day: number | null; slot: number | null } | null>(null);
+  const dayOf = (id: string) => days.find((d) => d.stops.some(({ tp }) => tp.id === id))?.day ?? null;
 
-  function drop(day: number | null, before: string | null) {
-    const id = dragging;
+  /** Where on `day` the dragged place would land, counted among the day's other places; null when the day decides. */
+  function slotFor(e: DragEvent<HTMLElement>, day: number | null, id: string): number | null {
+    if (day === null || (!days[day - 1].manual && dayOf(id) !== day)) return null;
+    const rows = [...e.currentTarget.querySelectorAll<HTMLElement>(".plan-stop")].filter((r) => r.dataset.id !== id);
+    const i = rows.findIndex((r) => {
+      const box = r.getBoundingClientRect();
+      return e.clientY < box.top + box.height / 2;
+    });
+    return i < 0 ? rows.length : i;
+  }
+
+  function drop(id: string, day: number | null, slot: number | null) {
     setDragging(null);
     setDropAt(null);
-    if (!id || frozen) return;
-    const from = days.find((d) => d.stops.some(({ tp }) => tp.id === id))?.day ?? null;
+    if (frozen) return;
+    const from = dayOf(id);
     if (day === null) {
       if (from !== null) run(() => onSetDays([id], [null]));
       return;
     }
-    const target = days[day - 1];
-    const now = target.stops.map(({ tp }) => tp.id);
-    const placed = now.filter((x) => x !== id);
-    const at = before ? placed.indexOf(before) : -1;
-    placed.splice(at < 0 ? placed.length : at, 0, id);
+    if (slot === null) return run(() => onSetDays([id], [day]));
+    const now = days[day - 1].stops.map(({ tp }) => tp.id);
+    const next = now.filter((x) => x !== id);
+    next.splice(slot, 0, id);
     if (from === day) {
-      if (placed.join() !== now.join()) run(() => onSetOrder(day, placed));
+      if (next.join() !== now.join()) run(() => onSetOrder(day, next));
       return;
     }
-    // To another day. A day in auto order works out where it goes; a day in a set order takes it
-    // where it was dropped.
-    if (!target.manual) return run(() => onSetDays([id], [day]));
     run(async () => {
       await onSetDays([id], [day]);
-      await onSetOrder(day, placed);
+      await onSetOrder(day, next);
     });
   }
 
@@ -227,52 +233,48 @@ export function PlanPanel(props: Props) {
     frozen
       ? {}
       : {
-          onDragOver: (e: DragEvent) => {
+          onDragOver: (e: DragEvent<HTMLElement>) => {
             if (!dragging) return;
             e.preventDefault();
             e.dataTransfer.dropEffect = "move";
-            over(day, null);
+            const slot = slotFor(e, day, dragging);
+            setDropAt((cur) => (cur?.day === day && cur.slot === slot ? cur : { day, slot }));
           },
           onDragLeave: (e: DragEvent<HTMLElement>) => {
             if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropAt((cur) => (cur?.day === day ? null : cur));
           },
-          onDrop: (e: DragEvent) => {
+          onDrop: (e: DragEvent<HTMLElement>) => {
             e.preventDefault();
-            drop(day, null);
+            if (dragging) drop(dragging, day, slotFor(e, day, dragging));
           },
         };
 
-  /** Makes a place draggable, and a spot to drop another place in front of. */
-  const dragRow = (tpId: string, day: number | null): RowDrag | undefined =>
-    frozen
-      ? undefined
-      : {
-          dragging: dragging === tpId,
-          dropBefore: !!dragging && dragging !== tpId && dropAt?.day === day && dropAt.before === tpId,
-          onDragStart: (e) => {
-            e.dataTransfer.setData("text/plain", tpId);
-            e.dataTransfer.effectAllowed = "move";
-            setDragging(tpId);
-          },
-          onDragEnd: () => {
-            setDragging(null);
-            setDropAt(null);
-          },
-          onDragOver: (e) => {
-            if (!dragging) return;
-            e.preventDefault();
-            e.stopPropagation();
-            e.dataTransfer.dropEffect = "move";
-            over(day, tpId);
-          },
-          onDrop: (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            drop(day, tpId);
-          },
-        };
+  /** Makes a place draggable, and says whether the drop line sits just above or below it. */
+  const dragRow = (tpId: string, day: number | null, dayIds: string[]): RowDrag | undefined => {
+    if (frozen) return undefined;
+    let line: RowDrag["line"] = null;
+    if (dragging && dragging !== tpId && dropAt?.day === day && dropAt.slot !== null) {
+      const others = dayIds.filter((x) => x !== dragging);
+      const k = others.indexOf(tpId);
+      if (k === dropAt.slot) line = "before";
+      else if (k === others.length - 1 && dropAt.slot === others.length) line = "after";
+    }
+    return {
+      dragging: dragging === tpId,
+      line,
+      onDragStart: (e) => {
+        e.dataTransfer.setData("text/plain", tpId);
+        e.dataTransfer.effectAllowed = "move";
+        setDragging(tpId);
+      },
+      onDragEnd: () => {
+        setDragging(null);
+        setDropAt(null);
+      },
+    };
+  };
   const dayClass = (day: number | null, extra = "") =>
-    `plan-day${extra}${dragging && dropAt?.day === day && dropAt.before === null ? " drop" : ""}`;
+    `plan-day${extra}${dragging && dropAt?.day === day && dropAt.slot === null ? " drop" : ""}`;
 
   return (
     <>
@@ -478,7 +480,7 @@ export function PlanPanel(props: Props) {
                       dayCount={dayCount}
                       disabled={frozen}
                       onMove={(d) => run(() => onSetDays([tp.id], [d]))}
-                      drag={dragRow(tp.id, day)}
+                      drag={dragRow(tp.id, day, ids)}
                       onEarlier={stops.length > 1 ? (i > 0 ? () => swap(i, i - 1) : null) : undefined}
                       onLater={stops.length > 1 ? (i < stops.length - 1 ? () => swap(i, i + 1) : null) : undefined}
                     />
@@ -505,7 +507,7 @@ export function PlanPanel(props: Props) {
                     dayCount={dayCount}
                     disabled={frozen}
                     onMove={(d) => run(() => onSetDays([tp.id], [d]))}
-                    drag={dragRow(tp.id, null)}
+                    drag={dragRow(tp.id, null, [])}
                   />
                 ))}
               </div>
@@ -535,12 +537,10 @@ export function PlanPanel(props: Props) {
 
 type RowDrag = {
   dragging: boolean;
-  /** Another place is being dragged over this one and would land in front of it. */
-  dropBefore: boolean;
+  /** The place being dragged would land just above or just below this one. */
+  line: "before" | "after" | null;
   onDragStart: (e: DragEvent) => void;
   onDragEnd: () => void;
-  onDragOver: (e: DragEvent) => void;
-  onDrop: (e: DragEvent) => void;
 };
 
 /**
@@ -569,16 +569,15 @@ function StopRow({
 }) {
   const day = tp.day_no && tp.day_no <= dayCount ? tp.day_no : null;
   const ordered = onEarlier !== undefined;
-  const classes = ["plan-stop", ordered && "ordered", drag?.dragging && "dragging", drag?.dropBefore && "drop-before"];
+  const classes = ["plan-stop", ordered && "ordered", drag?.dragging && "dragging", drag?.line && `drop-${drag.line}`];
   return (
     <div
       className={classes.filter(Boolean).join(" ")}
+      data-id={tp.id}
       draggable={!!drag}
       title={drag ? `Drag ${tp.place.name} to another day or spot` : undefined}
       onDragStart={drag?.onDragStart}
       onDragEnd={drag?.onDragEnd}
-      onDragOver={drag?.onDragOver}
-      onDrop={drag?.onDrop}
     >
       <span className="num">{n}</span>
       <div>

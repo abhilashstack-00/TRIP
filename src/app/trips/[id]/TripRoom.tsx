@@ -350,10 +350,28 @@ export function TripRoom({ id }: { id: string }) {
     .filter(Boolean)
     .join(" · ");
 
-  const numbered = tripPlaces.map((tp, i) => ({ tp, n: i + 1 }));
-  // Every place someone added is on the trip (there's no voting).
-  const shortlist = numbered.filter(({ tp }) => tp.status !== "dropped");
-  const plan = planDays(trip.main, shortlist, days);
+  // Every place someone added is on the trip (there's no voting). Numbers follow the plan: Day 1's
+  // places in visiting order, then Day 2's, and so on, then places not on a day. So each day's
+  // numbers count up along its route, and the map, Places and Plan tabs all agree.
+  const byPlan = planDays(
+    trip.main,
+    tripPlaces.filter((tp) => tp.status !== "dropped").map((tp) => ({ tp })),
+    days,
+  );
+  const numberOf = new Map(
+    [...byPlan.days.flatMap((d) => d.stops), ...byPlan.unplanned].map(({ tp }, i) => [tp.id, i + 1]),
+  );
+  const withNumber = <S extends { tp: TripPlace }>(s: S) => ({ ...s, n: numberOf.get(s.tp.id)! });
+  const plan = {
+    ...byPlan,
+    days: byPlan.days.map((d) => ({ ...d, stops: d.stops.map(withNumber) })),
+    unplanned: byPlan.unplanned.map(withNumber),
+  };
+  const shortlist = [...plan.days.flatMap((d) => d.stops), ...plan.unplanned].map(({ tp, n }) => ({ tp, n }));
+  const numbered = [
+    ...shortlist,
+    ...tripPlaces.filter((tp) => tp.status === "dropped").map((tp, i) => ({ tp, n: shortlist.length + i + 1 })),
+  ];
   // Each planned day as a loop out from the main destination and back, for the map. Hidden while
   // Hidden gems has the map.
   const routes: MapRoute[] = gemArea

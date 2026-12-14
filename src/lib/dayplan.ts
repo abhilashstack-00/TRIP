@@ -165,14 +165,28 @@ function untangle<T extends Point>(base: Point, order: T[]): T[] {
 
 /**
  * A day's places in the order they'll be visited. If anyone has set an order for the day (some
- * place has a stop number) that order is kept, with any place added since going last; otherwise
- * the shortest loop is used.
+ * place has a stop number) that order is kept, and a place moved onto the day since slots in where
+ * it adds the least driving; otherwise the shortest loop is used.
  */
 export function dayRoute<T extends Point & { stopNo: number | null }>(base: Point, stops: T[]): { stops: T[]; manual: boolean } {
   const fixed = stops.filter((s) => s.stopNo !== null).sort((a, b) => a.stopNo! - b.stopNo!);
   if (!fixed.length) return { stops: visitOrder(base, stops), manual: false };
-  const added = stops.filter((s) => s.stopNo === null);
-  return { stops: [...fixed, ...visitOrder(fixed[fixed.length - 1], added)], manual: true };
+  const route = [...fixed];
+  for (const s of stops.filter((x) => x.stopNo === null)) {
+    let at = 0;
+    let least = Infinity;
+    for (let i = 0; i <= route.length; i++) {
+      const prev = i ? route[i - 1] : base;
+      const next = i < route.length ? route[i] : base;
+      const extra = straightKm(prev, s) + straightKm(s, next) - straightKm(prev, next);
+      if (extra < least) {
+        least = extra;
+        at = i;
+      }
+    }
+    route.splice(at, 0, s);
+  }
+  return { stops: route, manual: true };
 }
 
 /** Line colours for each day on the map, picked to stand apart from the yellow pins and each other. */
