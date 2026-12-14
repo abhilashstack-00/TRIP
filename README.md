@@ -17,7 +17,8 @@ This is the first slice of the roadmap (weeks 1 to 2):
 - **No voting**: every place someone adds goes straight onto the trip, and anyone in the trip can remove any place. The list updates live for everyone.
 - **Map** of the destination and every place, numbered to match the list, with rough distance and drive time. Numbers follow the plan (Day 1's places in visiting order, then Day 2's, and so on), so each day counts up along its route. Gems show as blue dots.
 - **Plan tab**: a per-person budget range (getting there, stay, food, getting around, entry fees) against the cap, with the costliest places to reach when it goes over. Pick the style (backpacker, mid-range, comfort), how you're travelling, people per room, the cap and the starting city. A new place goes straight onto the day where it adds the least driving (places not on a day get a **Put them on days** button). **Plan days for me** lines every place up as one shortest journey and cuts it into days of even driving. Move a place to another day with its day menu (in the Places or Plan tab), or drag it onto another day in the Plan tab; drag it up or down a day to change the order. Each day starts where the day before ended. A day is in **Auto order** (the shortest path from there towards the next day's places, worked out exactly for up to 10 places) until someone moves a place earlier or later; switching Auto back on restores the shortest path. Copy the plan or share it on WhatsApp.
-- **Routes on the map**: the trip is drawn as one journey through the places in order, a colour per day, each day starting where the day before ended, with the rough road km written on each leg (short legs get theirs when you zoom in). Pick a day under the map to see it on its own.
+- **Routes on the map**: the trip is drawn as one journey through the places in order, a colour per day, each day starting where the day before ended. Each leg follows the real road (from OpenRouteService or OSRM, see below) with its road km written on it (short legs get theirs when you zoom in); a dashed line is a straight-line guess, shown while its road loads or where none was found. Day km and the budget use the road km. Pick a day under the map to see it on its own.
+- **Open in Google Maps**: each day in the Plan tab (and the day picked under the map) has an **Open Day N in Google Maps** button with that day's places as stops, starting from wherever your phone is. Every place card and map pin has **Directions** to that one place. On a phone these open the Google Maps app.
 - **Locking**: the admin locks the plan when everyone agrees. Places and days freeze (chat stays open) until the admin unlocks it.
 
 Not built yet: reel and tip parsing, and live fares and travel options (the Getting there tab). Budget figures are rough typical prices, not live fares.
@@ -32,7 +33,7 @@ npx supabase start      # first run downloads the Supabase images
 cp .env.example .env.local
 ```
 
-Put the API URL and the publishable key from `npx supabase status` into `.env.local`, then:
+Put the API URL and the publishable key from `npx supabase status` into `.env.local`. Optionally add a free OpenRouteService key as `ORS_API_KEY` (see "Road routes" below). Then:
 
 ```bash
 npm run dev
@@ -60,6 +61,11 @@ The site runs on **Vercel** and the database on **Supabase**, both on free plans
 3. **Block new signups:** in the Supabase dashboard, Authentication → Sign In / Providers → turn off **Allow new users to sign up**.
 4. **Vercel:** sign in at [vercel.com](https://vercel.com) with GitHub, choose Add New → Project and import this repository. Add two environment variables from Supabase (Project Settings → API Keys and Data API): `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Deploy.
 5. Send the site link to your friends. Each one picks their number and types the PIN 1234.
+6. **Road routes (optional):** add `ORS_API_KEY` in Vercel → the project → Settings → Environment Variables, then redeploy. Without it the app uses the public OSRM server.
+
+### Road routes
+
+The map's road routes come from `/api/road` (see `src/lib/roads-server.ts`), which only signed-in people can call. It asks **OpenRouteService** by HeiGIT first when `ORS_API_KEY` is set (free plan from [openrouteservice.org](https://openrouteservice.org): sign up, then create a token in the dashboard; about 2,000 routes a day), and the public **OSRM** server otherwise or when that fails. Both are free and use OpenStreetMap roads. Every road is saved in the `route_legs` table the first time any map needs it, so each pair of places is only asked for once, ever; new legs are fetched one at a time, about 1.6 seconds apart. Auto order and "Plan days for me" still compare places by straight-line distance.
 
 Every push to `master` redeploys the site.
 
@@ -84,9 +90,9 @@ To reset the local database (re-run migrations and the seed): `npx supabase db r
 
 ## Before going live
 
-- **Sign-in** is deliberately simple: five accounts for one friend group, all with the PIN 1234. The PIN is in this public repo, so anyone with the site link could sign in as a friend; the migration shows how to change a PIN if that ever matters. Phone OTP sign-in would need an SMS provider (Twilio, MSG91 and similar). Phone OTP sign-in would need an SMS provider (Twilio, MSG91 and similar).
+- **Sign-in** is deliberately simple: five accounts for one friend group, all with the PIN 1234. The PIN is in this public repo, so anyone with the site link could sign in as a friend; the migration shows how to change a PIN if that ever matters. Phone OTP sign-in would need an SMS provider (Twilio, MSG91 and similar).
 - **Place search** uses OpenStreetMap's Nominatim, which needs no key but only allows light use. Swap it for Google Places or Ola Maps, as the design doc plans.
 - **Hidden gems** uses the free Wikidata query service and Wikipedia's page-view counts, cached for a day per area. Both ask for light, polite use; at real traffic, precompute gems per destination instead of on demand. YouTube and Reddit counts could be added with their APIs (each needs a key); Instagram has no public API for this, so the app links to a search there instead.
 - **Map tiles** come from tile.openstreetmap.org, also for light use only. Switch to a keyed tile provider.
-- **Distances** are straight-line × 1.4, and drive times use 28 km/h in the hills or 40 km/h on the plains. A routing API will replace them.
+- **Distances**: road km on the map, the day cards and the budget come from the routing services above. The public OSRM server is meant for light use only (about one request a second, no heavy use), so add the OpenRouteService key before real traffic. Distances from the main destination on place cards are still straight-line × 1.4, and drive times use 28 km/h in the hills or 40 km/h on the plains.
 - All prices, fees and hype scores in the seed are rough samples.

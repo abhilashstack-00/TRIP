@@ -4,6 +4,7 @@ import L from "leaflet";
 import { useEffect, useState } from "react";
 import { Circle, MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
 import { roadKm } from "@/lib/geo";
+import { directionsUrl } from "@/lib/gmaps";
 import { errorText } from "@/lib/supabase";
 import type { FoundPlace, Gem } from "@/lib/types";
 
@@ -12,8 +13,10 @@ export type MapGem = Gem & { added: boolean };
 /** The circle Hidden gems is searching, shown while that tab is open. */
 export type GemArea = { name: string; lat: number; lng: number; radiusKm: number };
 export type Spot = { name: string; lat: number; lng: number };
+/** One leg of a day's drive: the road (or, with `road` false, a straight-line guess) and its km. */
+export type MapLeg = { path: [number, number][]; km: number; road: boolean };
 /** One day's drive: from where the day starts (the day before's last place) through its places in order. */
-export type MapRoute = { day: number; colour: string; stops: [number, number][]; label: string };
+export type MapRoute = { day: number; colour: string; stops: [number, number][]; legs: MapLeg[]; label: string };
 type Home = { name: string; lat: number; lng: number };
 
 type Props = {
@@ -209,6 +212,24 @@ function legIcon(km: number, colour: string) {
 /** Leaves out a leg's label when the leg is shorter than this on screen, so labels don't sit on the pins. */
 const LABEL_ROOM_PX = 70;
 
+/** The point halfway along a path, by distance (flat-earth maths is plenty over one leg). */
+function halfway(path: [number, number][]): [number, number] {
+  if (path.length < 2) return path[0];
+  const scale = Math.cos((path[0][0] * Math.PI) / 180);
+  const step = (a: [number, number], b: [number, number]) => Math.hypot(b[0] - a[0], (b[1] - a[1]) * scale);
+  const total = path.slice(1).reduce((sum, p, i) => sum + step(path[i], p), 0);
+  let left = total / 2;
+  for (let i = 1; i < path.length; i++) {
+    const d = step(path[i - 1], path[i]);
+    if (d >= left && d > 0) {
+      const t = left / d;
+      return [path[i - 1][0] + (path[i][0] - path[i - 1][0]) * t, path[i - 1][1] + (path[i][1] - path[i - 1][1]) * t];
+    }
+    left -= d;
+  }
+  return path[path.length - 1];
+}
+
 /**
  * Each leg's road km, written halfway along its line: the same numbers that add up to the day's
  * total in the Plan tab. Only the picked day's, when one is picked. A leg too short to fit a label
@@ -223,15 +244,15 @@ function LegLabels({ routes, focusDay }: { routes: MapRoute[]; focusDay: number 
       {routes
         .filter((r) => focusDay === null || r.day === focusDay)
         .flatMap((r) =>
-          r.stops.slice(1).map((b, i) => {
-            const a = r.stops[i];
+          r.legs.map((leg, i) => {
+            const a = leg.path[0];
+            const b = leg.path[leg.path.length - 1];
             if (map.project(a, zoom).distanceTo(map.project(b, zoom)) < LABEL_ROOM_PX) return null;
-            const km = roadKm({ lat: a[0], lng: a[1] }, { lat: b[0], lng: b[1] });
             return (
               <Marker
-                key={`${r.day}:${i}:${a.join()}:${b.join()}`}
-                position={[(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]}
-                icon={legIcon(km, r.colour)}
+                key={`${r.day}:${i}:${a.join()}:${b.join()}:${leg.road}`}
+                position={halfway(leg.path)}
+                icon={legIcon(leg.km, r.colour)}
                 interactive={false}
                 keyboard={false}
               />
@@ -242,14 +263,21 @@ function LegLabels({ routes, focusDay }: { routes: MapRoute[]; focusDay: number 
   );
 }
 
-/** One day's drive: from where the day starts, through its places in order. */
+/** One day's drive: from where the day starts, through its places in order. Real roads are solid; straight-line guesses are dashed. */
 function RouteLine({ route, faded }: { route: MapRoute; faded: boolean }) {
-  if (route.stops.length < 2) return null;
   const look = { color: route.colour, weight: faded ? 3 : 4, opacity: faded ? 0.2 : 0.9, lineCap: "round" as const };
   return (
-    <Polyline positions={route.stops} pathOptions={look}>
-      <Tooltip sticky>{route.label}</Tooltip>
-    </Polyline>
+    <>
+      {route.legs.map((leg, i) => (
+        <Polyline
+          key={`${i}:${leg.road}`}
+          positions={leg.path}
+          pathOptions={leg.road ? look : { ...look, dashArray: "6 9", opacity: faded ? 0.2 : 0.75 }}
+        >
+          <Tooltip sticky>{route.label}</Tooltip>
+        </Polyline>
+      ))}
+    </>
   );
 }
 
@@ -263,7 +291,7 @@ export default function TripMap({ home, showHome, pins, gems, area, lookup, onAd
       <TileLayer
         url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
         maxZoom={19}
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · Routes: <a href="https://openrouteservice.org/">openrouteservice.org</a> by HeiGIT, <a href="https://project-osrm.org/">OSRM</a>'
       />
       {area ? (
         <Circle center={[area.lat, area.lng]} radius={area.radiusKm * 1000} pathOptions={{ className: "gem-area" }} interactive={false} />
@@ -297,6 +325,16 @@ export default function TripMap({ home, showHome, pins, gems, area, lookup, onAd
           <Tooltip direction="top" offset={[0, -12]}>
             {p.n}. {p.name}
           </Tooltip>
+          <Popup>
+            <div className="pop">
+              <b>
+                {p.n}. {p.name}
+              </b>
+              <a className="ghost" href={directionsUrl([p])} target="_blank" rel="noopener noreferrer">
+                Directions in Google Maps
+              </a>
+            </div>
+          </Popup>
         </Marker>
       ))}
       <TapToAdd home={home} lookup={lookup} onAddSpot={onAddSpot} onGemsNear={onGemsNear} />

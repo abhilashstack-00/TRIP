@@ -1,6 +1,7 @@
 "use client";
 
 import { PlaceSearch } from "@/components/PlaceSearch";
+import { directionsUrl } from "@/lib/gmaps";
 import { driveTime, localWay, roadKm } from "@/lib/geo";
 import type { Place, TripPlace } from "@/lib/types";
 import type { RoomPerson } from "./TripRoom";
@@ -83,8 +84,8 @@ export function PlacesPanel(props: Props) {
               {km} km
               <div className="sub">about {driveTime(km, hilly)}</div>
             </div>
-            {locked ? null : (
-              <div className="votes">
+            <div className="votes">
+              {locked ? null : (
                 <select
                   className="day-pick"
                   aria-label={`Day for ${p.name}`}
@@ -98,11 +99,22 @@ export function PlacesPanel(props: Props) {
                     </option>
                   ))}
                 </select>
+              )}
+              <a
+                className="ghost"
+                href={directionsUrl([p])}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Directions to ${p.name} in Google Maps`}
+              >
+                Directions
+              </a>
+              {locked ? null : (
                 <button type="button" onClick={() => onRemove(tp)} aria-label={`Remove ${p.name}`}>
                   Remove
                 </button>
-              </div>
-            )}
+              )}
+            </div>
           </article>
         );
       })}

@@ -3,6 +3,7 @@
 import { useEffect, useState, type DragEvent, type FormEvent } from "react";
 import { estimate, placeCost, roundRupees, TIERS, TRAVEL, type Range } from "@/lib/budget";
 import { autoPlan, type DayPlan } from "@/lib/dayplan";
+import { directionsUrl } from "@/lib/gmaps";
 import { dateRange, inr, tripDayDate, tripDays } from "@/lib/format";
 import { driveTime, roadKm } from "@/lib/geo";
 import { api } from "@/lib/places";
@@ -483,6 +484,16 @@ export function PlanPanel(props: Props) {
                       onLater={stops.length > 1 ? (i < stops.length - 1 ? () => swap(i, i + 1) : null) : undefined}
                     />
                   ))}
+                  {stops.length ? (
+                    <a
+                      className="ghost plan-maps"
+                      href={directionsUrl(stops.map(({ tp }) => tp.place))}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Open Day {day} in Google Maps
+                    </a>
+                  ) : null}
                 </div>
               );
             })}

@@ -1061,3 +1061,29 @@ a {
   font: 600 12px/1.5 var(--font-sans);
   pointer-events: none;
 }
+
+/* Google Maps links: on each day, each place card and the day picked under the map. */
+.plan-maps {
+  margin-top: 10px;
+  min-height: 40px;
+  font-size: 15px;
+}
+.votes a.ghost {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 15px;
+}
+.legend.days a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--gem);
+  color: var(--gem);
+  text-decoration: none;
+}
+.pop a.ghost {
+  min-height: 38px;
+  font-size: 15px;
+}

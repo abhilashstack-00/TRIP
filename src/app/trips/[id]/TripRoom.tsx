@@ -13,10 +13,12 @@ import { errorText, supabase } from "@/lib/supabase";
 import { useMe } from "@/lib/session";
 import { Waiting } from "@/components/Waiting";
 import { autoPlan, fitIntoDays, planDays } from "@/lib/dayplan";
+import { directionsUrl } from "@/lib/gmaps";
 import { dateRange, inr, tripDays } from "@/lib/format";
 import { filterGems, useGems, type GemFilter } from "@/lib/gems";
-import { isHilly, straightKm } from "@/lib/geo";
+import { isHilly, roadKm, straightKm } from "@/lib/geo";
 import { api, saveGem, savePlace } from "@/lib/places";
+import { roadFor, useRoads } from "@/lib/roads";
 import type { FoundPlace, Gem, Member, Message, Place, PlaceSource, Profile, Trip, TripPlace } from "@/lib/types";
 import { ChatPanel } from "./ChatPanel";
 import { GemsPanel } from "./GemsPanel";
@@ -310,6 +312,23 @@ export function TripRoom({ id }: { id: string }) {
     setMessages((list) => (list.some((x) => x.id === m.id) ? list : [...list, m]));
   }
 
+  // The day plan (see lib/dayplan.ts). Worked out here, before the early returns below, because the
+  // real roads for its legs come from a hook (see lib/roads.ts).
+  const byPlan = trip
+    ? planDays(
+        tripPlaces.filter((tp) => tp.status !== "dropped").map((tp) => ({ tp })),
+        tripDays(trip.start_date, trip.end_date),
+      )
+    : null;
+  const chainOf = (d: { from: { tp: TripPlace } | null; stops: { tp: TripPlace }[] }) =>
+    [...(d.from ? [d.from] : []), ...d.stops].map(({ tp }) => tp.place);
+  const roads = useRoads(
+    (byPlan?.days ?? []).flatMap((d) => {
+      const chain = chainOf(d);
+      return chain.slice(1).map((b, i) => [chain[i], b] as [Place, Place]);
+    }),
+  );
+
   if (me.status !== "in" || needsLogin || trip === undefined) {
     return (
       <main className="page">
@@ -355,18 +374,35 @@ export function TripRoom({ id }: { id: string }) {
   // Every place someone added is on the trip (there's no voting). Numbers follow the plan: Day 1's
   // places in visiting order, then Day 2's, and so on, then places not on a day. So each day's
   // numbers count up along its route, and the map, Places and Plan tabs all agree.
-  const byPlan = planDays(
-    tripPlaces.filter((tp) => tp.status !== "dropped").map((tp) => ({ tp })),
-    days,
-  );
+  const planned = byPlan ?? planDays<{ tp: TripPlace }>([], days);
   const numberOf = new Map(
-    [...byPlan.days.flatMap((d) => d.stops), ...byPlan.unplanned].map(({ tp }, i) => [tp.id, i + 1]),
+    [...planned.days.flatMap((d) => d.stops), ...planned.unplanned].map(({ tp }, i) => [tp.id, i + 1]),
   );
+  // Each leg of a day: the real road once it has arrived, otherwise a straight line and the usual guess.
+  const legsOf = (d: (typeof planned.days)[number]) => {
+    const chain = chainOf(d);
+    return chain.slice(1).map((b, i) => {
+      const a = chain[i];
+      const road = roadFor(roads, a, b);
+      return road
+        ? { path: road.path, km: road.km, road: true }
+        : { path: [[a.lat, a.lng], [b.lat, b.lng]] as [number, number][], km: roadKm(a, b), road: false };
+    });
+  };
   const withNumber = <S extends { tp: TripPlace }>(s: S) => ({ ...s, n: numberOf.get(s.tp.id)! });
   const plan = {
-    ...byPlan,
-    days: byPlan.days.map((d) => ({ ...d, stops: d.stops.map(withNumber), from: d.from && withNumber(d.from) })),
-    unplanned: byPlan.unplanned.map(withNumber),
+    ...planned,
+    days: planned.days.map((d) => {
+      const legs = legsOf(d);
+      return {
+        ...d,
+        stops: d.stops.map(withNumber),
+        from: d.from && withNumber(d.from),
+        legs,
+        km: Math.round(legs.reduce((sum, leg) => sum + leg.km, 0)),
+      };
+    }),
+    unplanned: planned.unplanned.map(withNumber),
   };
   const shortlist = [...plan.days.flatMap((d) => d.stops), ...plan.unplanned].map(({ tp, n }) => ({ tp, n }));
   const numbered = [
@@ -383,6 +419,7 @@ export function TripRoom({ id }: { id: string }) {
           day: d.day,
           colour: d.colour,
           stops: [...(d.from ? [d.from] : []), ...d.stops].map(({ tp }) => [tp.place.lat, tp.place.lng] as [number, number]),
+          legs: d.legs.map((leg) => ({ ...leg, km: Math.round(leg.km) })),
           label: `Day ${d.day}: ${[...(d.from ? [d.from] : []), ...d.stops].map(({ tp }) => tp.place.name).join(" → ")}${d.km ? ` · about ${d.km} km` : ""}`,
         }));
   const shownDay = routes.some((r) => r.day === focusDay) ? focusDay : null;
@@ -486,7 +523,8 @@ export function TripRoom({ id }: { id: string }) {
             />
           )}
           <p className="small">
-            Distances are straight-line × 1.4 and drive times assume about {hilly ? 28 : 40} km/h, so treat them as rough.
+            Road km on the map and in the plan follow OpenStreetMap roads; other distances are straight-line × 1.4. Drive
+            times assume about {hilly ? 28 : 40} km/h, so treat them as rough.
           </p>
         </section>
 
@@ -495,7 +533,7 @@ export function TripRoom({ id }: { id: string }) {
           <p>
             Tap anywhere on the map to add that spot. Numbers match the Places list.
             {routes.length
-              ? " Lines follow your places in order, one colour per day, with rough road km between places. Each day starts where the day before ended."
+              ? " Lines follow your places in order, one colour per day, with road km between places. Each day starts where the day before ended. A dashed line is a straight-line guess, shown while its road loads or where none was found."
               : !gemArea && shortlist.length
                 ? " Put places on days in the Plan tab to see each day's route here."
                 : null}
@@ -557,6 +595,15 @@ export function TripRoom({ id }: { id: string }) {
                 <button type="button" onClick={() => setFocusDay(null)}>
                   All days
                 </button>
+              ) : null}
+              {shownDay ? (
+                <a
+                  href={directionsUrl((plan.days.find((d) => d.day === shownDay)?.stops ?? []).map(({ tp }) => tp.place))}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Open Day {shownDay} in Google Maps
+                </a>
               ) : null}
             </div>
           ) : null}
