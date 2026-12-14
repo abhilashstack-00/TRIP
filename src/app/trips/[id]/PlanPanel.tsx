@@ -22,9 +22,9 @@ type Props = {
   locked: boolean;
   hilly: boolean;
   memberCount: number;
-  /** Shortlisted places with their numbers from the Places list. */
+  /** The trip's places with their numbers from the Places list. */
   shortlist: Numbered[];
-  /** The shortlist laid out by day, in visiting order (shared with the map). */
+  /** The places laid out by day, in visiting order (shared with the map). */
   plan: DayPlan<Numbered>;
   onSetDays: (ids: string[], days: (number | null)[]) => Promise<void>;
   /** Fixes a day's order, first to last, or with null puts the day back in auto order. */
@@ -143,7 +143,7 @@ export function PlanPanel(props: Props) {
 
   function planForMe() {
     const anyPlanned = shortlist.some(({ tp }) => tp.day_no);
-    if (anyPlanned && !window.confirm("Plan every shortlisted place again? This replaces the days you have now.")) return;
+    if (anyPlanned && !window.confirm("Plan every place again? This replaces the days you have now.")) return;
     const plan = autoPlan(
       main,
       shortlist.map(({ tp }) => ({ id: tp.id, lat: tp.place.lat, lng: tp.place.lng })),
@@ -155,7 +155,7 @@ export function PlanPanel(props: Props) {
 
   function lock(next: boolean) {
     const ask = next
-      ? "Lock the plan? Nobody can add places, vote or change days until you unlock it. Chat stays open."
+      ? "Lock the plan? Nobody can add or remove places or change days until you unlock it. Chat stays open."
       : "Unlock the plan so everyone can change it again?";
     if (window.confirm(ask)) run(() => onLock(next));
   }
@@ -189,7 +189,7 @@ export function PlanPanel(props: Props) {
     <>
       {locked ? (
         <div className="notice" role="status">
-          The plan is locked: places, votes and days are frozen. Chat is still open.
+          The plan is locked: places and days are frozen. Chat is still open.
           {isAdmin ? (
             <div className="opts">
               <button type="button" className="ghost" onClick={() => lock(false)} disabled={busy}>
@@ -334,7 +334,7 @@ export function PlanPanel(props: Props) {
         </div>
 
         {shortlist.length === 0 ? (
-          <div className="empty">Nothing on the shortlist yet. Vote places up in the Places tab, then plan the days here.</div>
+          <div className="empty">No places yet. Add some in the Places tab, then plan the days here.</div>
         ) : (
           <>
             {days.map(({ day, stops, km, bestKm, manual, colour }) => {

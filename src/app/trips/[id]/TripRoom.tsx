@@ -17,7 +17,7 @@ import { dateRange, inr, tripDays } from "@/lib/format";
 import { filterGems, useGems, type GemFilter } from "@/lib/gems";
 import { isHilly, straightKm } from "@/lib/geo";
 import { api, saveGem, savePlace } from "@/lib/places";
-import type { FoundPlace, Gem, Member, Message, Place, PlaceSource, Profile, Trip, TripPlace, Vote, VoteValue } from "@/lib/types";
+import type { FoundPlace, Gem, Member, Message, Place, PlaceSource, Profile, Trip, TripPlace } from "@/lib/types";
 import { ChatPanel } from "./ChatPanel";
 import { GemsPanel } from "./GemsPanel";
 import { PlacesPanel } from "./PlacesPanel";
@@ -42,7 +42,6 @@ export function TripRoom({ id }: { id: string }) {
   const [members, setMembers] = useState<Member[]>([]);
   const [profiles, setProfiles] = useState<Record<string, Profile>>({});
   const [tripPlaces, setTripPlaces] = useState<TripPlace[]>([]);
-  const [votes, setVotes] = useState<Vote[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [tab, setTab] = useState<"chat" | "places" | "gems" | "plan">("chat");
   /** A day picked in the map legend, shown on its own. */
@@ -82,12 +81,6 @@ export function TripRoom({ id }: { id: string }) {
     setTripPlaces(data as TripPlace[]);
   }, [id]);
 
-  const loadVotes = useCallback(async () => {
-    const { data, error } = await supabase().from("votes").select("*").eq("trip_id", id);
-    if (error) return setError(errorText(error));
-    setVotes(data as Vote[]);
-  }, [id]);
-
   const loadMessages = useCallback(async () => {
     const { data, error } = await supabase()
       .from("messages")
@@ -124,14 +117,14 @@ export function TripRoom({ id }: { id: string }) {
       if (!live) return;
       if (error && error.code !== "22P02") return setError(errorText(error));
       setTrip((data as Trip | null) ?? null);
-      if (data) await Promise.all([loadMembers(), loadPlaces(), loadVotes(), loadMessages()]);
+      if (data) await Promise.all([loadMembers(), loadPlaces(), loadMessages()]);
     })();
     return () => {
       live = false;
     };
-  }, [id, userId, fetchTrip, loadMembers, loadPlaces, loadVotes, loadMessages]);
+  }, [id, userId, fetchTrip, loadMembers, loadPlaces, loadMessages]);
 
-  // Live updates: chat, votes, places, members, and the trip's budget settings and lock.
+  // Live updates: chat, places, members, and the trip's budget settings and lock.
   const placeIds = useRef(new Set<string>());
   useEffect(() => {
     placeIds.current = new Set(tripPlaces.map((tp) => tp.id));
@@ -148,17 +141,11 @@ export function TripRoom({ id }: { id: string }) {
         const m = p.new as Message;
         setMessages((list) => (list.some((x) => x.id === m.id) ? list : [...list, m]));
       })
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "votes", filter }, () => loadVotes())
-      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "votes", filter }, () => loadVotes())
-      .on("postgres_changes", { event: "DELETE", schema: "public", table: "votes" }, (p) => {
-        if (placeIds.current.has((p.old as Partial<Vote>).trip_place_id ?? "")) loadVotes();
-      })
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "trip_places", filter }, () => loadPlaces())
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "trip_places", filter }, () => loadPlaces())
       .on("postgres_changes", { event: "DELETE", schema: "public", table: "trip_places" }, (p) => {
         if (placeIds.current.has((p.old as Partial<TripPlace>).id ?? "")) {
           loadPlaces();
-          loadVotes();
           loadMessages();
         }
       })
@@ -171,7 +158,7 @@ export function TripRoom({ id }: { id: string }) {
     return () => {
       sb.removeChannel(channel);
     };
-  }, [id, userId, tripFound, loadTrip, loadMembers, loadPlaces, loadVotes, loadMessages]);
+  }, [id, userId, tripFound, loadTrip, loadMembers, loadPlaces, loadMessages]);
 
   const locked = trip?.status === "locked";
 
@@ -183,41 +170,6 @@ export function TripRoom({ id }: { id: string }) {
     [members, profiles],
   );
 
-  // While planning, the shortlist follows the votes live. Once locked it is frozen in the database.
-  const shortlisted = useCallback(
-    (tp: TripPlace) => {
-      if (tp.status === "dropped") return false;
-      if (locked) return tp.status === "shortlisted";
-      const ups = votes.filter((v) => v.trip_place_id === tp.id && v.value === "up").length;
-      return ups * 2 > members.length;
-    },
-    [votes, members.length, locked],
-  );
-
-  async function castVote(tp: TripPlace, value: VoteValue) {
-    if (!userId) return;
-    if (locked) return setError(LOCKED);
-    const sb = supabase();
-    const mine = votes.find((v) => v.trip_place_id === tp.id && v.user_id === userId);
-    const others = (list: Vote[]) => list.filter((v) => !(v.trip_place_id === tp.id && v.user_id === userId));
-    if (mine?.value === value) {
-      setVotes(others);
-      const { error } = await sb.from("votes").delete().match({ trip_place_id: tp.id, user_id: userId });
-      if (error) {
-        setError(errorText(error));
-        loadVotes();
-      }
-      return;
-    }
-    const row = { trip_place_id: tp.id, user_id: userId, trip_id: id, value };
-    setVotes((list) => [...others(list), row]);
-    const { error } = await sb.from("votes").upsert(row, { onConflict: "trip_place_id,user_id" });
-    if (error) {
-      setError(errorText(error));
-      loadVotes();
-    }
-  }
-
   async function addPlace(place: Place, source: PlaceSource = "name", note?: string) {
     if (!trip) return;
     if (locked) throw new Error(LOCKED);
@@ -227,7 +179,7 @@ export function TripRoom({ id }: { id: string }) {
       .from("trip_places")
       .insert({ trip_id: id, place_id: place.id, source, note: note ?? null });
     if (error) throw error;
-    await Promise.all([loadPlaces(), loadVotes()]);
+    await loadPlaces();
   }
 
   // Map taps and Hidden gems.
@@ -267,10 +219,11 @@ export function TripRoom({ id }: { id: string }) {
 
   async function removePlace(tp: TripPlace) {
     if (locked) return setError(LOCKED);
-    if (!window.confirm(`Remove ${tp.place.name} from the list? Its votes go too.`)) return;
-    const { error } = await supabase().from("trip_places").delete().eq("id", tp.id);
+    if (!window.confirm(`Remove ${tp.place.name} from the trip for everyone?`)) return;
+    const { error, count } = await supabase().from("trip_places").delete({ count: "exact" }).eq("id", tp.id);
     if (error) return setError(errorText(error));
-    await Promise.all([loadPlaces(), loadVotes(), loadMessages()]);
+    if (count === 0) setError(`${tp.place.name} couldn't be removed. Reload and try again.`);
+    await Promise.all([loadPlaces(), loadMessages()]);
   }
 
   // Day plan, budget and lock. Errors are thrown for PlanPanel to show next to what failed.
@@ -368,7 +321,8 @@ export function TripRoom({ id }: { id: string }) {
     .join(" · ");
 
   const numbered = tripPlaces.map((tp, i) => ({ tp, n: i + 1 }));
-  const shortlist = numbered.filter(({ tp }) => shortlisted(tp));
+  // Every place someone added is on the trip (there's no voting).
+  const shortlist = numbered.filter(({ tp }) => tp.status !== "dropped");
   const plan = planDays(trip.main, shortlist, days);
   // Each planned day as a loop out from the main destination and back, for the map. Hidden while
   // Hidden gems has the map.
@@ -383,7 +337,6 @@ export function TripRoom({ id }: { id: string }) {
           label: `Day ${d.day}: ${d.stops.map(({ tp }) => tp.place.name).join(" → ")} · about ${d.km} km round trip`,
         }));
   const shownDay = routes.some((r) => r.day === focusDay) ? focusDay : null;
-  const shortCount = tripPlaces.filter(shortlisted).length;
   const roster = members.map((m) => people[m.user_id]).filter(Boolean);
   const hilly = isHilly(trip.main);
   const centres: Spot[] = [
@@ -409,9 +362,7 @@ export function TripRoom({ id }: { id: string }) {
             </button>
             <button role="tab" aria-selected={tab === "places"} onClick={() => setTab("places")}>
               Places
-              <b>
-                {shortCount}/{tripPlaces.length}
-              </b>
+              <b>{shortlist.length}</b>
             </button>
             <button role="tab" aria-selected={tab === "gems"} onClick={() => setTab("gems")}>
               Hidden gems
@@ -474,16 +425,10 @@ export function TripRoom({ id }: { id: string }) {
           ) : (
             <PlacesPanel
               locked={locked}
-              meId={userId!}
-              isAdmin={myRole === "admin"}
               main={trip.main}
               hilly={hilly}
-              numbered={numbered}
-              votes={votes}
+              numbered={shortlist}
               people={people}
-              memberCount={members.length}
-              shortlisted={shortlisted}
-              onVote={castVote}
               onAdd={addPlace}
               onRemove={removePlace}
             />
@@ -520,18 +465,14 @@ export function TripRoom({ id }: { id: string }) {
                 name: tp.place.name,
                 lat: tp.place.lat,
                 lng: tp.place.lng,
-                on: shortlisted(tp),
+                on: true,
               }))}
             />
           </div>
           <div className="legend">
             <span>
               <i style={{ background: "var(--acc)" }} />
-              Shortlisted
-            </span>
-            <span>
-              <i style={{ border: "2px solid var(--acc)" }} />
-              Suggested
+              Place
             </span>
             <span>
               <i style={{ background: "var(--ink)" }} />

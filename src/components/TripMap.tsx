@@ -45,7 +45,7 @@ function pinIcon(n: number, on: boolean) {
 
 function FitView({ home, pins, area, focus }: { home: Home; pins: MapPin[]; area: GemArea | null; focus: MapRoute | null }) {
   const map = useMap();
-  // Refit only when the set of pins, the gems circle or the picked day changes, not on every vote.
+  // Refit only when the set of pins, the gems circle or the picked day changes.
   const key = area
     ? `area:${area.lat},${area.lng},${area.radiusKm}`
     : focus
@@ -249,7 +249,7 @@ export default function TripMap({ home, pins, gems, area, lookup, onAddSpot, onA
           key={p.id}
           position={[p.lat, p.lng]}
           icon={pinIcon(p.n, p.on)}
-          title={`${p.n}. ${p.name}${p.on ? ", shortlisted" : ""}`}
+          title={`${p.n}. ${p.name}`}
           alt={`${p.n}. ${p.name}`}
           zIndexOffset={500}
         >

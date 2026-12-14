@@ -1,6 +1,6 @@
 # KK Squad
 
-A trip room for a small group of friends planning one trip inside India. Everyone chats, adds places, and votes; a place makes the shortlist when more than half the group votes yes.
+A trip room for a small group of friends planning one trip inside India. Everyone chats and adds places; every place added is on the trip, and anyone can remove one.
 
 The product design doc and the clickable prototype live as Claude artifacts; this repo is the real app.
 
@@ -14,11 +14,11 @@ This is the first slice of the roadmap (weeks 1 to 2):
 - **Group chat**, live for everyone in the room.
 - **Add any place in India**: suggestions appear as you type (places friends saved, plus well-known places within 100 km of the trip, typos forgiven), Enter searches all of India, or tap anywhere on the map. Places abroad can't be added.
 - **Hidden gems**: well-known spots around the destination, a place on the list, or any spot tapped on the map. Ranked by **buzz**: Wikipedia reads over the last 60 days plus how many languages cover the place. Filter by kind, switch to "Lesser known", and open Instagram, YouTube or Reddit searches for each.
-- **Voting**: Yes, Maybe or Skip. Adding a place counts as your Yes. The shortlist updates live.
+- **No voting**: every place someone adds goes straight onto the trip, and anyone in the trip can remove any place. The list updates live for everyone.
 - **Map** of the destination and every place, numbered to match the list, with rough distance and drive time. Gems show as blue dots.
-- **Plan tab**: a per-person budget range (getting there, stay, food, day trips, entry fees) against the cap, with the costliest places to reach when it goes over. Pick the style (backpacker, mid-range, comfort), how you're travelling, people per room, the cap and the starting city. **Plan days for me** groups the shortlist into day trips with the least driving, or move places between days yourself. Each day is in **Auto order** (the shortest loop out and back, worked out exactly for up to 10 places) until someone moves a place earlier or later; switching Auto back on restores the shortest loop. Copy the plan or share it on WhatsApp.
+- **Plan tab**: a per-person budget range (getting there, stay, food, day trips, entry fees) against the cap, with the costliest places to reach when it goes over. Pick the style (backpacker, mid-range, comfort), how you're travelling, people per room, the cap and the starting city. **Plan days for me** groups the trip's places into day trips with the least driving, or move places between days yourself. Each day is in **Auto order** (the shortest loop out and back, worked out exactly for up to 10 places) until someone moves a place earlier or later; switching Auto back on restores the shortest loop. Copy the plan or share it on WhatsApp.
 - **Routes on the map**: each planned day is drawn as a coloured loop from the destination through its places in order, dashed on the way back. Pick a day under the map to see it on its own.
-- **Locking**: the admin locks the plan when everyone agrees. Places, votes, days and the shortlist freeze (chat stays open) until the admin unlocks it.
+- **Locking**: the admin locks the plan when everyone agrees. Places and days freeze (chat stays open) until the admin unlocks it.
 
 Not built yet: reel and tip parsing, and live fares and travel options (the Getting there tab). Budget figures are rough typical prices, not live fares.
 
@@ -78,7 +78,7 @@ Supabase's free plan pauses a project after about a week with no activity. A dai
 | India-wide place search and "what's here?" for map taps | `src/app/api/places/search`, `src/app/api/places/reverse`, `src/lib/osm.ts` |
 | Hidden gems (Wikidata places, Wikipedia read counts) | `src/app/api/gems/route.ts`, `src/lib/gems.ts` |
 
-All data is read and written from the browser with the Supabase client. **Row level security** in the migration decides what each person can see: only the trips they belong to. Creating and joining trips goes through database functions (`create_trip`, `join_trip`), and a trigger keeps each place's shortlist status in step with the votes.
+All data is read and written from the browser with the Supabase client. **Row level security** in the migration decides what each person can see: only the trips they belong to. Creating and joining trips goes through database functions (`create_trip`, `join_trip`). Adding a place posts a card in the chat. (Voting was removed; the old `votes` table is kept but nothing uses it.)
 
 To reset the local database (re-run migrations and the seed): `npx supabase db reset`.
 

@@ -1,4 +1,4 @@
-// Grouping shortlisted places into days, and the order to visit them in.
+// Grouping the trip's places into days, and the order to visit them in.
 // Distances use the same rough maths as the rest of the app (see geo.ts).
 
 import { roadKm, straightKm } from "./geo";
@@ -198,7 +198,7 @@ type Planned = { tp: TripPlace };
 
 /**
  * The plan as everyone sees it, in the Plan tab and on the map: one entry per trip day with its
- * places in visiting order, plus the shortlisted places not on any day yet.
+ * places in visiting order, plus the places not on any day yet.
  */
 export function planDays<S extends Planned>(base: Point, shortlist: S[], datedDays: number | null) {
   const highestDay = Math.max(0, ...shortlist.map(({ tp }) => tp.day_no ?? 0));

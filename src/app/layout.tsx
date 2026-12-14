@@ -18,7 +18,7 @@ const hind = Hind({
 export const metadata: Metadata = {
   title: "KK Squad",
   description:
-    "Plan one trip inside India with your friends: chat, add places, vote on a shortlist and keep the budget in check.",
+    "Plan one trip inside India with your friends: chat, add places, plan the days and keep the budget in check.",
 };
 
 export const viewport: Viewport = {
