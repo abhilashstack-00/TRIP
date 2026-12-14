@@ -3,9 +3,8 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/places";
 import { errorText } from "@/lib/supabase";
-import type { Gem } from "@/lib/types";
-
-export const GEM_RADII = [20, 40, 70, 100] as const;
+import type { ExploreKind } from "@/lib/placekinds";
+import type { Gem, NearbySpot } from "@/lib/types";
 
 /** Kinds of place grouped into a few filters a group of friends would actually use. */
 export const GEM_GROUPS: { id: string; label: string; types: string[] }[] = [
@@ -39,7 +38,7 @@ type Result = { key: string; gems?: Gem[]; readsMissing?: boolean; error?: strin
 
 const loaded = new Map<string, Result>();
 
-/** Hidden gems around a point, from our /api/gems route. Pass null to load nothing (tab closed). */
+/** Sights around a point for Explore, from our /api/gems route. Pass null to load nothing (tab closed). */
 export function useGems(area: Area | null) {
   const key = area ? `${area.lat.toFixed(3)},${area.lng.toFixed(3)},${area.radiusKm}` : null;
   const [result, setResult] = useState<Result | null>(null);
@@ -78,10 +77,61 @@ async function fetchGems(key: string, lat: number, lng: number, radiusKm: number
   try {
     const body = await api<{ gems: Gem[]; readsMissing: boolean }>(
       `/api/gems?lat=${lat.toFixed(4)}&lng=${lng.toFixed(4)}&radius=${radiusKm}`,
-      "Couldn't load hidden gems. Try again.",
+      "Couldn't load sights. Try again.",
     );
     const r = { key, gems: body.gems, readsMissing: body.readsMissing };
     if (!body.readsMissing) loaded.set(key, r);
+    return r;
+  } catch (err) {
+    return { key, error: errorText(err) };
+  }
+}
+
+type SpotResult = { key: string; spots?: NearbySpot[]; error?: string };
+const spotsLoaded = new Map<string, SpotResult>();
+
+/** Hotels, cafes or restaurants around a point, from our /api/explore route. Pass null to load nothing. */
+export function useSpots(kind: Exclude<ExploreKind, "sights">, area: Area | null) {
+  const key = area ? `${kind},${area.lat.toFixed(3)},${area.lng.toFixed(3)},${area.radiusKm}` : null;
+  const [result, setResult] = useState<SpotResult | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const lat = area?.lat;
+  const lng = area?.lng;
+  const radiusKm = area?.radiusKm;
+
+  useEffect(() => {
+    if (!key || lat === undefined || lng === undefined || radiusKm === undefined) return;
+    const done = spotsLoaded.get(key);
+    let live = true;
+    (done ? Promise.resolve(done) : fetchSpots(key, kind, lat, lng, radiusKm)).then((r) => {
+      if (live) setResult(r);
+    });
+    return () => {
+      live = false;
+    };
+  }, [key, kind, lat, lng, radiusKm, attempt]);
+
+  const current = result?.key === key ? result : null;
+  return {
+    loading: !!key && !current,
+    spots: current?.spots ?? [],
+    error: current?.error ?? null,
+    retry: () => {
+      if (key) spotsLoaded.delete(key);
+      setResult(null);
+      setAttempt((n) => n + 1);
+    },
+  };
+}
+
+async function fetchSpots(key: string, kind: string, lat: number, lng: number, radiusKm: number): Promise<SpotResult> {
+  try {
+    const body = await api<{ spots: NearbySpot[] }>(
+      `/api/explore?kind=${kind}&lat=${lat.toFixed(4)}&lng=${lng.toFixed(4)}&radius=${radiusKm}`,
+      "Couldn't load places nearby. Try again.",
+    );
+    const r = { key, spots: body.spots };
+    spotsLoaded.set(key, r);
     return r;
   } catch (err) {
     return { key, error: errorText(err) };

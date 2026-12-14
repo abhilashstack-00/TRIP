@@ -7,7 +7,7 @@ import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { browser } from "react-dom";
 import { Flags } from "@/components/Flags";
 import { TopBar } from "@/components/TopBar";
-import type { GemArea, MapRoute, Spot } from "@/components/TripMap";
+import type { GemArea, MapDot, MapRoute, Spot } from "@/components/TripMap";
 import { PLACE_COLUMNS } from "@/lib/columns";
 import { errorText, supabase } from "@/lib/supabase";
 import { useMe } from "@/lib/session";
@@ -15,15 +15,15 @@ import { Waiting } from "@/components/Waiting";
 import { autoPlan, fitIntoDays, planDays } from "@/lib/dayplan";
 import { directionsUrl } from "@/lib/gmaps";
 import { dateRange, inr, tripDays } from "@/lib/format";
-import { filterGems, useGems, type GemFilter } from "@/lib/gems";
+import { filterGems, useGems, useSpots, type GemFilter } from "@/lib/gems";
 import { isHilly, roadKm, straightKm } from "@/lib/geo";
+import { EXPLORE_KINDS, type ExploreKind } from "@/lib/placekinds";
 import { api, saveGem, savePlace } from "@/lib/places";
 import { roadFor, useRoads } from "@/lib/roads";
 import { DAY_START_DEFAULT, dayDate, dayTimeline, sunTimes } from "@/lib/timeline";
-import type { FoundPlace, Gem, Member, Message, Place, PlaceSource, Profile, Trip, TripPlace } from "@/lib/types";
+import type { FoundPlace, Gem, Member, Message, NearbySpot, Place, PlaceSource, Profile, Trip, TripPlace } from "@/lib/types";
 import { ChatPanel } from "./ChatPanel";
-import { GemsPanel } from "./GemsPanel";
-import { PlacesPanel } from "./PlacesPanel";
+import { ExplorePanel } from "./ExplorePanel";
 import { PlanPanel, type BudgetSettings } from "./PlanPanel";
 import { InviteBar } from "./InviteBar";
 
@@ -46,11 +46,14 @@ export function TripRoom({ id }: { id: string }) {
   const [profiles, setProfiles] = useState<Record<string, Profile>>({});
   const [tripPlaces, setTripPlaces] = useState<TripPlace[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
-  const [tab, setTab] = useState<"chat" | "places" | "gems" | "plan">("chat");
+  const [tab, setTab] = useState<"chat" | "explore" | "plan">("chat");
   /** A day picked in the map legend, shown on its own. */
   const [focusDay, setFocusDay] = useState<number | null>(null);
   const [gemCentre, setGemCentre] = useState<Spot | null>(null);
   const [gemRadius, setGemRadius] = useState(40);
+  /** What Explore is showing: sights, or stays, cafes or restaurants (with their own, smaller circle). */
+  const [exploreKind, setExploreKind] = useState<ExploreKind>("sights");
+  const [nearRadius, setNearRadius] = useState(5);
   const [gemFilter, setGemFilter] = useState<GemFilter>({ group: "all", mode: "famous" });
   const [error, setError] = useState<string | null>(null);
 
@@ -217,7 +220,7 @@ export function TripRoom({ id }: { id: string }) {
     if (ids.length) await setDays(ids, ids.map((placeId) => fit.get(placeId)!));
   }
 
-  // Map taps and Hidden gems.
+  // Map taps and Explore.
   const lookupSpot = useCallback(
     (lat: number, lng: number) =>
       api<{ place: FoundPlace }>(`/api/places/reverse?lat=${lat.toFixed(5)}&lng=${lng.toFixed(5)}`).then((b) => b.place),
@@ -232,22 +235,32 @@ export function TripRoom({ id }: { id: string }) {
     await addPlace(await saveGem(gem), "gem");
   }
 
-  function gemsNear(spot: Spot) {
-    setGemCentre(spot);
-    setTab("gems");
+  /** A hotel, cafe or restaurant from Explore. */
+  async function addNearby(spot: NearbySpot) {
+    const { id: osm_id, name, type, state, district, lat, lng } = spot;
+    await addPlace(await savePlace({ osm_id, name, label: name, type, state, district, lat, lng }), "map");
   }
 
-  const gemArea: GemArea | null =
-    trip && tab === "gems" ? { ...(gemCentre ?? { name: trip.main.name, lat: trip.main.lat, lng: trip.main.lng }), radiusKm: gemRadius } : null;
-  const gemState = useGems(gemArea);
+  function exploreNear(spot: Spot) {
+    setGemCentre(spot);
+    setTab("explore");
+  }
 
-  /** A gem is on the list when the same Wikidata place, or a place with its name close by, is already there. */
-  const gemOnList = useCallback(
-    (gem: Gem) =>
+  const sights = exploreKind === "sights";
+  const exploreArea: GemArea | null =
+    trip && tab === "explore"
+      ? { ...(gemCentre ?? { name: trip.main.name, lat: trip.main.lat, lng: trip.main.lng }), radiusKm: sights ? gemRadius : nearRadius }
+      : null;
+  const gemState = useGems(sights ? exploreArea : null);
+  const spotState = useSpots(sights ? "stays" : exploreKind, sights ? null : exploreArea);
+
+  /** On the trip already: the same Wikidata place, or a place with the same name close by. */
+  const onTrip = useCallback(
+    (p: { name: string; lat: number; lng: number; wikidataId?: string }) =>
       tripPlaces.some(
         (tp) =>
-          tp.place.wikidata_id === gem.id ||
-          (tp.place.name.toLowerCase() === gem.name.toLowerCase() && straightKm(tp.place, gem) < 3),
+          (!!p.wikidataId && tp.place.wikidata_id === p.wikidataId) ||
+          (tp.place.name.toLowerCase() === p.name.toLowerCase() && straightKm(tp.place, p) < 3),
       ),
     [tripPlaces],
   );
@@ -434,8 +447,8 @@ export function TripRoom({ id }: { id: string }) {
     ...tripPlaces.filter((tp) => tp.status === "dropped").map((tp, i) => ({ tp, n: shortlist.length + i + 1 })),
   ];
   // Each planned day as a line from where it starts (the last place of the day before) through its
-  // places in order, for the map. Hidden while Hidden gems has the map.
-  const routes: MapRoute[] = gemArea
+  // places in order, for the map. Hidden while Explore has the map.
+  const routes: MapRoute[] = exploreArea
     ? []
     : plan.days
         .filter((d) => d.stops.length)
@@ -452,7 +465,23 @@ export function TripRoom({ id }: { id: string }) {
     { name: trip.main.name, lat: trip.main.lat, lng: trip.main.lng },
     ...tripPlaces.map((tp) => ({ name: tp.place.name, lat: tp.place.lat, lng: tp.place.lng })),
   ];
-  const shownGems = gemArea ? filterGems(gemState.gems, gemFilter).slice(0, 40) : [];
+  const shownGems = exploreArea && sights ? filterGems(gemState.gems, gemFilter).slice(0, 40) : [];
+  // Nearest first from the circle's exact centre (the server rounds it to share its cache).
+  const shownSpots =
+    exploreArea && !sights
+      ? [...spotState.spots].sort((a, b) => straightKm(exploreArea, a) - straightKm(exploreArea, b)).slice(0, 60)
+      : [];
+  // Explore's finds as dots on the map.
+  const dots: MapDot[] = sights
+    ? shownGems.map((g) => ({ ...g, added: onTrip({ ...g, wikidataId: g.id }) }))
+    : shownSpots.map((s) => ({ id: s.id, name: s.name, type: s.type, lat: s.lat, lng: s.lng, buzz: null, added: onTrip(s) }));
+  async function addDot(dot: MapDot) {
+    const gem = shownGems.find((g) => g.id === dot.id);
+    const spot = shownSpots.find((s) => s.id === dot.id);
+    if (gem) await addGem(gem);
+    else if (spot) await addNearby(spot);
+  }
+  const kindName = EXPLORE_KINDS.find((k) => k.id === exploreKind)!;
 
   return (
     <>
@@ -469,16 +498,12 @@ export function TripRoom({ id }: { id: string }) {
             <button role="tab" aria-selected={tab === "chat"} onClick={() => setTab("chat")}>
               Chat
             </button>
-            <button role="tab" aria-selected={tab === "places"} onClick={() => setTab("places")}>
-              Places
-              <b>{shortlist.length}</b>
-            </button>
-            <button role="tab" aria-selected={tab === "gems"} onClick={() => setTab("gems")}>
-              Hidden gems
+            <button role="tab" aria-selected={tab === "explore"} onClick={() => setTab("explore")}>
+              Explore
             </button>
             <button role="tab" aria-selected={tab === "plan"} onClick={() => setTab("plan")}>
               Plan
-              {locked ? <b>Locked</b> : null}
+              {locked ? <b>Locked</b> : shortlist.length ? <b>{shortlist.length}</b> : null}
             </button>
           </div>
 
@@ -500,24 +525,31 @@ export function TripRoom({ id }: { id: string }) {
               main={trip.main}
               hilly={hilly}
               onSend={sendMessage}
-              onOpenPlaces={() => setTab("places")}
+              onOpenPlan={() => setTab("plan")}
             />
-          ) : tab === "gems" && gemArea ? (
-            <GemsPanel
+          ) : tab === "explore" && exploreArea ? (
+            <ExplorePanel
+              locked={locked}
               main={trip.main}
               hilly={hilly}
-              area={gemArea}
+              kind={exploreKind}
+              onKind={setExploreKind}
+              area={exploreArea}
               centres={centres}
               onCentre={setGemCentre}
-              onRadius={setGemRadius}
+              onRadius={sights ? setGemRadius : setNearRadius}
               filter={gemFilter}
               onFilter={setGemFilter}
-              state={gemState}
-              shown={shownGems}
-              onList={gemOnList}
-              onAdd={addGem}
+              gems={gemState}
+              shownGems={shownGems}
+              spots={{ ...spotState, spots: shownSpots }}
+              onTrip={onTrip}
+              onAddGem={addGem}
+              onAddNearby={addNearby}
+              taken={[trip.main, ...tripPlaces.map((tp) => tp.place)]}
+              onAddByName={addPlace}
             />
-          ) : tab === "plan" ? (
+          ) : (
             <PlanPanel
               trip={trip}
               isAdmin={myRole === "admin"}
@@ -532,17 +564,6 @@ export function TripRoom({ id }: { id: string }) {
               onSaveBudget={saveBudget}
               onSetDayStart={setDayStart}
               onLock={setLocked}
-            />
-          ) : (
-            <PlacesPanel
-              locked={locked}
-              main={trip.main}
-              hilly={hilly}
-              numbered={shortlist}
-              people={people}
-              dayCount={plan.dayCount}
-              onSetDay={(tp, day) => setDays([tp.id], [day]).catch((err) => setError(errorText(err)))}
-              onAdd={addPlace}
               onRemove={removePlace}
             />
           )}
@@ -553,12 +574,12 @@ export function TripRoom({ id }: { id: string }) {
         </section>
 
         <aside className="mapcard">
-          <h2>{gemArea ? `Hidden gems around ${gemArea.name}` : `Your places around ${trip.main.name}`}</h2>
+          <h2>{exploreArea ? `${kindName.label} around ${exploreArea.name}` : `Your places around ${trip.main.name}`}</h2>
           <p>
-            Tap anywhere on the map to add that spot. Numbers match the Places list.
+            Tap anywhere on the map to add that spot. Numbers match the Plan tab.
             {routes.length
               ? " Lines follow your places in order, one colour per day, with road km between places. Each day starts where the day before ended. A dashed line is a straight-line guess, shown while its road loads or where none was found."
-              : !gemArea && shortlist.length
+              : !exploreArea && shortlist.length
                 ? " Put places on days in the Plan tab to see each day's route here."
                 : null}
           </p>
@@ -566,12 +587,12 @@ export function TripRoom({ id }: { id: string }) {
             <TripMap
               home={trip.main}
               showHome={shortlist.length === 0}
-              gems={shownGems.map((g) => ({ ...g, added: gemOnList(g) }))}
-              area={gemArea}
+              dots={dots}
+              area={exploreArea}
               lookup={lookupSpot}
               onAddSpot={addSpot}
-              onAddGem={addGem}
-              onGemsNear={gemsNear}
+              onAddDot={addDot}
+              onExploreNear={exploreNear}
               routes={routes}
               focusDay={shownDay}
               pins={numbered.map(({ tp, n }) => ({
@@ -595,10 +616,10 @@ export function TripRoom({ id }: { id: string }) {
                 {trip.main.name}
               </span>
             ) : null}
-            {gemArea ? (
+            {exploreArea ? (
               <span>
                 <i style={{ background: "var(--gem)" }} />
-                Hidden gem
+                {kindName.one}
               </span>
             ) : null}
           </div>

@@ -6,11 +6,12 @@ import { Circle, MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, useM
 import { roadKm } from "@/lib/geo";
 import { directionsUrl } from "@/lib/gmaps";
 import { errorText } from "@/lib/supabase";
-import type { FoundPlace, Gem } from "@/lib/types";
+import type { FoundPlace } from "@/lib/types";
 
 export type MapPin = { id: string; n: number; name: string; lat: number; lng: number; on: boolean };
-export type MapGem = Gem & { added: boolean };
-/** The circle Hidden gems is searching, shown while that tab is open. */
+/** Something Explore found (a sight, stay, cafe or restaurant), shown as a blue dot. Buzz is for sights only. */
+export type MapDot = { id: string; name: string; type: string; lat: number; lng: number; buzz: number | null; added: boolean };
+/** The circle Explore is searching, shown while that tab is open. */
 export type GemArea = { name: string; lat: number; lng: number; radiusKm: number };
 export type Spot = { name: string; lat: number; lng: number };
 /** One leg of a day's drive: the road (or, with `road` false, a straight-line guess) and its km. */
@@ -20,18 +21,18 @@ export type MapRoute = { day: number; colour: string; stops: [number, number][];
 type Home = { name: string; lat: number; lng: number };
 
 type Props = {
-  /** The main destination: the map starts there, and gem and tapped-spot distances are from it. */
+  /** The main destination: the map starts there, and dot and tapped-spot distances are from it. */
   home: Home;
   /** Mark the main destination on the map. Left off once the trip has places, as routes don't run through it. */
   showHome: boolean;
   pins: MapPin[];
-  gems: MapGem[];
+  dots: MapDot[];
   area: GemArea | null;
   /** What is at a tapped point. */
   lookup: (lat: number, lng: number) => Promise<FoundPlace>;
   onAddSpot: (found: FoundPlace) => Promise<void>;
-  onAddGem: (gem: Gem) => Promise<void>;
-  onGemsNear: (spot: Spot) => void;
+  onAddDot: (dot: MapDot) => Promise<void>;
+  onExploreNear: (spot: Spot) => void;
   routes: MapRoute[];
   /** A day picked in the legend: its route is drawn on its own and the map zooms to it. */
   focusDay: number | null;
@@ -85,8 +86,8 @@ type Tap = {
   text?: string;
 };
 
-/** Tap anywhere: find what is there, then offer to add it or to look for gems around it. */
-function TapToAdd({ home, lookup, onAddSpot, onGemsNear }: Pick<Props, "home" | "lookup" | "onAddSpot" | "onGemsNear">) {
+/** Tap anywhere: find what is there, then offer to add it or to explore around it. */
+function TapToAdd({ home, lookup, onAddSpot, onExploreNear }: Pick<Props, "home" | "lookup" | "onAddSpot" | "onExploreNear">) {
   const [tap, setTap] = useState<Tap | null>(null);
   const update = (key: string, change: Partial<Tap>) => setTap((t) => (t?.key === key ? { ...t, ...change } : t));
 
@@ -133,7 +134,7 @@ function TapToAdd({ home, lookup, onAddSpot, onGemsNear }: Pick<Props, "home" | 
               {roadKm(home, found)} km from {home.name}
             </p>
             {tap.phase === "added" ? (
-              <p className="pop-ok">Added to the list.</p>
+              <p className="pop-ok">Added to the trip.</p>
             ) : (
               <button type="button" className="btn" onClick={add} disabled={tap.phase === "adding"}>
                 {tap.phase === "adding" ? "Adding…" : "Add to trip"}
@@ -142,9 +143,9 @@ function TapToAdd({ home, lookup, onAddSpot, onGemsNear }: Pick<Props, "home" | 
             <button
               type="button"
               className="ghost"
-              onClick={() => onGemsNear({ name: found.name.replace(/^Spot near /, ""), lat: found.lat, lng: found.lng })}
+              onClick={() => onExploreNear({ name: found.name.replace(/^Spot near /, ""), lat: found.lat, lng: found.lng })}
             >
-              Gems near here
+              Explore near here
             </button>
           </>
         ) : null}
@@ -154,14 +155,14 @@ function TapToAdd({ home, lookup, onAddSpot, onGemsNear }: Pick<Props, "home" | 
   );
 }
 
-function GemMarker({ gem, home, onAddGem }: { gem: MapGem; home: Home; onAddGem: Props["onAddGem"] }) {
+function DotMarker({ dot: gem, home, onAddDot }: { dot: MapDot; home: Home; onAddDot: Props["onAddDot"] }) {
   const [phase, setPhase] = useState<"idle" | "adding" | "failed">("idle");
   const [text, setText] = useState("");
 
   async function add() {
     setPhase("adding");
     try {
-      await onAddGem(gem);
+      await onAddDot(gem);
       setPhase("idle");
     } catch (err) {
       setText(errorText(err));
@@ -170,7 +171,7 @@ function GemMarker({ gem, home, onAddGem }: { gem: MapGem; home: Home; onAddGem:
   }
 
   return (
-    <Marker position={[gem.lat, gem.lng]} icon={gemIcon} title={`${gem.name}, buzz ${gem.buzz}`} alt={gem.name}>
+    <Marker position={[gem.lat, gem.lng]} icon={gemIcon} title={gem.buzz ? `${gem.name}, buzz ${gem.buzz}` : gem.name} alt={gem.name}>
       <Tooltip direction="top" offset={[0, -8]}>
         {gem.name}
       </Tooltip>
@@ -178,12 +179,13 @@ function GemMarker({ gem, home, onAddGem }: { gem: MapGem; home: Home; onAddGem:
         <div className="pop">
           <b>{gem.name}</b>
           <p className="pop-sub">
-            {gem.type} · buzz {gem.buzz}
+            {gem.type}
+            {gem.buzz ? ` · buzz ${gem.buzz}` : ""}
             <br />
             {roadKm(home, gem)} km from {home.name}
           </p>
           {gem.added ? (
-            <p className="pop-ok">On the list.</p>
+            <p className="pop-ok">On the trip.</p>
           ) : (
             <button type="button" className="btn" onClick={add} disabled={phase === "adding"}>
               {phase === "adding" ? "Adding…" : "Add to trip"}
@@ -197,8 +199,8 @@ function GemMarker({ gem, home, onAddGem }: { gem: MapGem; home: Home; onAddGem:
 }
 
 /**
- * Real map of the trip: the main destination, numbered pins that match the Places list, and, while
- * Hidden gems is open, blue dots for its suggestions. Tap anywhere to add that spot.
+ * Real map of the trip: the main destination, numbered pins that match the Plan tab, and, while
+ * Explore is open, blue dots for what it found. Tap anywhere to add that spot.
  */
 /**
  * A day's loop drawn in its colour: solid out through the places in visiting order, dashed for the
@@ -281,7 +283,7 @@ function RouteLine({ route, faded }: { route: MapRoute; faded: boolean }) {
   );
 }
 
-export default function TripMap({ home, showHome, pins, gems, area, lookup, onAddSpot, onAddGem, onGemsNear, routes, focusDay }: Props) {
+export default function TripMap({ home, showHome, pins, dots, area, lookup, onAddSpot, onAddDot, onExploreNear, routes, focusDay }: Props) {
   const focus = routes.find((r) => r.day === focusDay) ?? null;
   return (
     <MapContainer center={[home.lat, home.lng]} zoom={10} scrollWheelZoom={false} style={{ height: "100%", width: "100%" }}>
@@ -303,8 +305,8 @@ export default function TripMap({ home, showHome, pins, gems, area, lookup, onAd
           <RouteLine key={r.day} route={r} faded={focusDay !== null && r.day !== focusDay} />
         ))}
       <LegLabels routes={routes} focusDay={focusDay} />
-      {gems.map((g) => (
-        <GemMarker key={g.id} gem={g} home={home} onAddGem={onAddGem} />
+      {dots.map((d) => (
+        <DotMarker key={d.id} dot={d} home={home} onAddDot={onAddDot} />
       ))}
       {showHome ? (
         <Marker position={[home.lat, home.lng]} icon={homeIcon} title={home.name} alt={home.name}>
@@ -337,7 +339,7 @@ export default function TripMap({ home, showHome, pins, gems, area, lookup, onAd
           </Popup>
         </Marker>
       ))}
-      <TapToAdd home={home} lookup={lookup} onAddSpot={onAddSpot} onGemsNear={onGemsNear} />
+      <TapToAdd home={home} lookup={lookup} onAddSpot={onAddSpot} onExploreNear={onExploreNear} />
       <FitView home={home} pins={pins} area={area} focus={focus} />
     </MapContainer>
   );

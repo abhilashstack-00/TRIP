@@ -39,12 +39,3 @@ export function driveTime(km: number, hilly: boolean): string {
   if (hours < 1) return `${Math.max(10, Math.round((hours * 60) / 5) * 5)} min`;
   return `${Math.round(hours * 2) / 2} h`;
 }
-
-/** The easiest way to reach a place from the main destination. */
-export function localWay(km: number, type: string): string {
-  if (type === "Trek") return "Cab to the trailhead, then walk";
-  if (km <= 8) return "Walk or auto";
-  if (km <= 40) return "Scooter rental or shared cab";
-  if (km <= 90) return "Cab day trip";
-  return "Overnight stop";
-}

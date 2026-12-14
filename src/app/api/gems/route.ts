@@ -4,7 +4,7 @@ import { OUTSIDE_USER_AGENT, readPoint, userFromRequest } from "@/lib/server-aut
 import type { Gem } from "@/lib/types";
 import { km, wikidataPlaces, type Candidate } from "@/lib/wikidata";
 
-// Hidden gems: well-known smaller places around a point, ranked by how much people look them up online.
+// Explore's sights: well-known smaller places around a point, ranked by how much people look them up online.
 //
 // 1. Wikidata (the open database behind Wikipedia) lists notable places within the radius:
 //    waterfalls, lakes, passes, valleys, temples, monasteries, forts, villages, hot springs and so on.
@@ -114,7 +114,7 @@ function rank(candidates: Candidate[], reads: Record<string, number> | null): Ge
 
 export async function GET(request: NextRequest) {
   if (!(await userFromRequest(request))) {
-    return Response.json({ error: "Sign in to see hidden gems." }, { status: 401 });
+    return Response.json({ error: "Sign in to explore." }, { status: 401 });
   }
   const point = readPoint(request.nextUrl.searchParams);
   if (!point) return Response.json({ error: "That spot isn't in India." }, { status: 400 });

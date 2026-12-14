@@ -4,7 +4,7 @@ import { OUTSIDE_USER_AGENT } from "@/lib/server-auth";
 import type { Gem } from "@/lib/types";
 
 // Notable places around a point, from Wikidata (the open database behind Wikipedia), through its free
-// query service. Used by Hidden gems and by the place suggestions shown while typing. Cached for a day
+// query service. Used by Explore's sights and by the place suggestions shown while typing. Cached for a day
 // per area, so each area costs one query a day however many people search it.
 
 // Wikidata classes we treat as places a group might visit, and the label we show for each.

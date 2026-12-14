@@ -3,11 +3,13 @@
 // Distances use the same rough maths as the rest of the app (see geo.ts).
 
 import { roadKm, straightKm } from "./geo";
+import { isStay } from "./placekinds";
 import type { TripPlace } from "./types";
 
 type Point = { lat: number; lng: number };
 type Stop = Point & { id: string };
-type Ordered = Point & { stopNo: number | null };
+/** A place on a day; `stay` marks a hotel or other place to sleep, which ends the day. */
+type Ordered = Point & { stopNo: number | null; stay?: boolean };
 
 /** Straight-line km, where a missing end (the trip's start or finish, open either way) costs nothing. */
 const gap = (a: Point | null, b: Point | null) => (a && b ? straightKm(a, b) : 0);
@@ -109,15 +111,34 @@ function untangle<T extends Point>(order: T[], from: Point | null, to: Point | n
 }
 
 /**
+ * The auto order for a day: the shortest path from `from` through its sights, ending at the day's
+ * stay (where the group sleeps) when it has one, then on towards `to`.
+ */
+function autoOrder<T extends Ordered>(stops: T[], from: Point | null, to: Point | null): T[] {
+  const stays = stops.filter((s) => s.stay);
+  if (!stays.length || stays.length === stops.length) return visitOrder(stops, from, to);
+  const sights = visitOrder(
+    stops.filter((s) => !s.stay),
+    from,
+    stays.length === 1 ? stays[0] : middleOf(stays),
+  );
+  return [...sights, ...visitOrder(stays, sights[sights.length - 1], to)];
+}
+
+/**
  * A day's places in the order they'll be visited. If anyone has set an order for the day (some
  * place has a stop number) that order is kept, and a place moved onto the day since slots in where
- * it adds the least driving; otherwise the shortest path from `from` towards `to` is used.
+ * it adds the least driving (a stay goes last); otherwise the auto order is used.
  */
 export function dayRoute<T extends Ordered>(stops: T[], from: Point | null, to: Point | null): { stops: T[]; manual: boolean } {
   const fixed = stops.filter((s) => s.stopNo !== null).sort((a, b) => a.stopNo! - b.stopNo!);
-  if (!fixed.length) return { stops: visitOrder(stops, from, to), manual: false };
+  if (!fixed.length) return { stops: autoOrder(stops, from, to), manual: false };
   const route = [...fixed];
   for (const s of stops.filter((x) => x.stopNo === null)) {
+    if (s.stay) {
+      route.push(s);
+      continue;
+    }
     let at = 0;
     let least = Infinity;
     for (let i = 0; i <= route.length; i++) {
@@ -160,7 +181,7 @@ function chainDays<T extends Ordered>(byDay: T[][]) {
     // What a hand-set order costs, counting the way on to the next day too.
     let saveKm = 0;
     if (route.manual) {
-      const best = visitOrder(route.stops, start, to);
+      const best = autoOrder(route.stops, start, to);
       const onward = (order: T[]) => (to ? roadKm(order[order.length - 1], to) : 0);
       saveKm = Math.max(0, km + onward(route.stops) - pathKm(start, best) - onward(best));
     }
@@ -232,7 +253,7 @@ export function planDays<S extends Planned>(shortlist: S[], datedDays: number | 
   const byDay = Array.from({ length: dayCount }, (_, i) =>
     shortlist
       .filter(({ tp }) => tp.day_no === i + 1)
-      .map((s) => ({ ...s, lat: s.tp.place.lat, lng: s.tp.place.lng, stopNo: s.tp.stop_no })),
+      .map((s) => ({ ...s, lat: s.tp.place.lat, lng: s.tp.place.lng, stopNo: s.tp.stop_no, stay: isStay(s.tp.place.type) })),
   );
   const days = chainDays(byDay).map((d, i) => ({ day: i + 1, ...d, colour: dayColour(i + 1) }));
   const unplanned = shortlist.filter(({ tp }) => !tp.day_no || tp.day_no > dayCount);

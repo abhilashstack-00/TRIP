@@ -3,7 +3,7 @@
 /* KK Squad, cream theme
    IDEA: a morning page in milk cream with a prayer-flag garland; each friend in the trip is one flag
    COLOUR: milk cream page, white cards, beige controls, aubergine ink, violet for actions and the
-           numbered places, flag blue for hidden gems and links, amber for warnings
+           numbered places, flag blue for Explore's finds and links, amber for warnings
    TYPE: Unbounded for the name and headings, Hind for reading */
 
 :root {
@@ -423,8 +423,41 @@ a {
   color: var(--gem);
   font-size: 12px;
 }
-.card.gem h3 {
+.card.gem h3,
+.card.spot h3 {
   overflow-wrap: anywhere;
+}
+/* Hotels, cafes and restaurants have no Buzz, so no circle: name and details, then distance. */
+.card.spot {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.card.spot .votes {
+  grid-column: 1 / 3;
+}
+
+/* Explore: what to look for, as one segmented switch above the filters. */
+.kinds {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  margin: 14px 0;
+  border-radius: 14px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+}
+.kinds button {
+  flex: 1 1 auto;
+  min-height: 40px;
+  padding: 0 6px;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--mute);
+}
+.kinds button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 1px 4px var(--shadow);
 }
 .links {
   display: flex;
@@ -1042,16 +1075,6 @@ a {
   outline: 2px dashed var(--acc);
   outline-offset: 2px;
 }
-.votes select.day-pick {
-  min-height: 36px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--soft);
-  color: var(--ink);
-  font: inherit;
-  padding: 0 8px;
-}
-
 /* Road km written halfway along each leg of a day's line on the map. */
 .kk-leg {
   background: none;
@@ -1074,11 +1097,6 @@ a {
 .plan-maps {
   margin-top: 10px;
   min-height: 40px;
-  font-size: 15px;
-}
-.votes a.ghost {
-  min-height: 36px;
-  padding: 0 12px;
   font-size: 15px;
 }
 .legend.days a {
@@ -1136,4 +1154,33 @@ a {
   color: var(--ink);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* Directions and Remove under each place in the plan, as quiet text links. */
+.plan-links {
+  display: flex;
+  gap: 2px 14px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+.plan-links a,
+.plan-links button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0;
+  background: none;
+  border: 0;
+  font: inherit;
+  color: var(--gem);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.plan-links button {
+  color: var(--bad);
+}
+.plan-links button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }

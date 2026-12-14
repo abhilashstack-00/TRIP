@@ -6,6 +6,7 @@ import { autoPlan, type DayPlan } from "@/lib/dayplan";
 import { directionsUrl } from "@/lib/gmaps";
 import { dateRange, inr, tripDayDate, tripDays } from "@/lib/format";
 import { driveTime, roadKm } from "@/lib/geo";
+import { isStay } from "@/lib/placekinds";
 import { api } from "@/lib/places";
 import { clockText, DAY_START_CHOICES, durationText, timeRange, type DayTimeline, type Gap, type Visit } from "@/lib/timeline";
 import type { BudgetTier, FoundPlace, TravelMode, Trip, TripPlace } from "@/lib/types";
@@ -24,7 +25,7 @@ type Props = {
   locked: boolean;
   hilly: boolean;
   memberCount: number;
-  /** The trip's places with their numbers from the Places list. */
+  /** The trip's places with their numbers, as on the map. */
   shortlist: Numbered[];
   /** The places laid out by day, in visiting order (shared with the map), each day with its clock times. */
   plan: TimedPlan;
@@ -37,6 +38,8 @@ type Props = {
   /** When each day starts, in minutes after midnight. */
   onSetDayStart: (minutes: number) => Promise<void>;
   onLock: (locked: boolean) => Promise<void>;
+  /** Takes a place off the trip for everyone (asks first). */
+  onRemove: (tp: TripPlace) => void;
 };
 
 type Numbered = { tp: TripPlace; n: number };
@@ -68,7 +71,7 @@ const lowerFirst = (s: string) => (/^[A-Z]{2}/.test(s) ? s : s.charAt(0).toLower
 const money = (r: Range) => (roundRupees(r[0]) === roundRupees(r[1]) ? inr(roundRupees(r[0])) : `${inr(roundRupees(r[0]))} to ${inr(roundRupees(r[1]))}`);
 
 export function PlanPanel(props: Props) {
-  const { trip, isAdmin, locked, hilly, memberCount, shortlist, plan, onSetDays, onSetOrder, onFitLoose, onSaveBudget, onSetDayStart, onLock } =
+  const { trip, isAdmin, locked, hilly, memberCount, shortlist, plan, onSetDays, onSetOrder, onFitLoose, onSaveBudget, onSetDayStart, onLock, onRemove } =
     props;
   const main = trip.main;
   const settings: BudgetSettings = {
@@ -457,7 +460,7 @@ export function PlanPanel(props: Props) {
         ) : null}
 
         {shortlist.length === 0 ? (
-          <div className="empty">No places yet. Add some in the Places tab, then plan the days here.</div>
+          <div className="empty">No places yet. Add some in Explore, then plan the days here.</div>
         ) : (
           <>
             {days.map(({ day, stops, km, saveKm, manual, from, colour, timeline }) => {
@@ -522,6 +525,7 @@ export function PlanPanel(props: Props) {
                         onLater={stops.length > 1 ? (i < stops.length - 1 ? () => swap(i, i + 1) : null) : undefined}
                         visit={timeline?.visits[i]}
                         sunset={timeline?.sunset ?? null}
+                        onRemove={locked ? undefined : () => onRemove(tp)}
                       />
                     </div>
                   ))}
@@ -558,6 +562,7 @@ export function PlanPanel(props: Props) {
                     disabled={frozen}
                     onMove={(d) => run(() => onSetDays([tp.id], [d]))}
                     drag={dragRow(tp.id, null, [])}
+                    onRemove={locked ? undefined : () => onRemove(tp)}
                   />
                 ))}
               </div>
@@ -627,9 +632,10 @@ type RowDrag = {
 };
 
 /**
- * One place on a day: its number from the Places list, buttons to visit it earlier or later (left
- * out where order doesn't matter; null when it's already first or last), and which day it's on.
- * While the plan is open it can be dragged to another day or another spot on its day.
+ * One place on a day: its number from the map, buttons to visit it earlier or later (left out where
+ * order doesn't matter; null when it's already first or last), which day it's on, and links for
+ * directions and to remove it. While the plan is open it can be dragged to another day or another
+ * spot on its day.
  */
 function StopRow({
   tp,
@@ -642,6 +648,7 @@ function StopRow({
   onLater,
   visit,
   sunset = null,
+  onRemove,
 }: {
   tp: TripPlace;
   n: number;
@@ -654,6 +661,8 @@ function StopRow({
   /** When you'd be here, on a planned day. */
   visit?: Visit;
   sunset?: number | null;
+  /** Left out while the plan is locked. */
+  onRemove?: () => void;
 }) {
   const day = tp.day_no && tp.day_no <= dayCount ? tp.day_no : null;
   const ordered = onEarlier !== undefined;
@@ -675,7 +684,11 @@ function StopRow({
           {visit ? (
             <>
               {" · "}
-              <span className="plan-clock">{timeRange(visit.arrive, visit.leave)}</span>
+              {isStay(tp.place.type) ? (
+                <span className="plan-clock">check in about {clockText(visit.arrive)}</span>
+              ) : (
+                <span className="plan-clock">{timeRange(visit.arrive, visit.leave)}</span>
+              )}
               {visit.lunch ? ", with lunch here" : ""}
             </>
           ) : null}
@@ -687,6 +700,16 @@ function StopRow({
               : `Sunset is about ${clockText(sunset)}, before you'd finish here.`}
           </div>
         ) : null}
+        <div className="plan-links">
+          <a href={directionsUrl([tp.place])} target="_blank" rel="noopener noreferrer" aria-label={`Directions to ${tp.place.name} in Google Maps`}>
+            Directions
+          </a>
+          {onRemove ? (
+            <button type="button" onClick={onRemove} disabled={disabled} aria-label={`Remove ${tp.place.name} from the trip`}>
+              Remove
+            </button>
+          ) : null}
+        </div>
       </div>
       {ordered ? (
         <div className="plan-order">

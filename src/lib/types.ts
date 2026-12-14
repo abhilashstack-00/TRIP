@@ -12,7 +12,7 @@ export type Place = {
   wikidata_id: string | null;
 };
 
-/** A well-known place near a point, suggested by Hidden gems. */
+/** A well-known place near a point, suggested as a sight in Explore. */
 export type Gem = {
   /** Wikidata id, for example Q1194566. */
   id: string;
@@ -33,6 +33,27 @@ export type NearbyName = Pick<Gem, "id" | "name" | "type" | "lat" | "lng"> & {
   sitelinks: number;
   /** Other spellings people type, such as Murudeshwara for Murdeshwar. */
   aliases: string[];
+};
+
+/** A hotel, cafe or restaurant near a point, from OpenStreetMap, offered in Explore. */
+export type NearbySpot = {
+  /** OpenStreetMap id such as "node/123". */
+  id: string;
+  name: string;
+  /** Hotel, Guest house, Homestay, Hostel, Resort, Cafe, Restaurant and so on. */
+  type: string;
+  lat: number;
+  lng: number;
+  /** The village, neighbourhood or town it's in. */
+  locality: string | null;
+  district: string | null;
+  state: string | null;
+  /** Up to three cuisines, such as "Indian, Chinese, Italian". */
+  cuisine: string | null;
+  veg: "only" | "options" | null;
+  stars: number | null;
+  website: string | null;
+  phone: string | null;
 };
 
 export type Trip = {

@@ -3,6 +3,8 @@
 // The numbers are rules of thumb (see VISIT_MINUTES), not opening hours: OpenStreetMap rarely has
 // opening hours for Indian places, and guessing which map feature a place is gets it wrong too often.
 
+import { isStay } from "./placekinds";
+
 /** About how long a visit takes, by the place's type. Anything not listed gets DEFAULT_VISIT. */
 const VISIT_MINUTES: Record<string, number> = {
   Viewpoint: 45,
@@ -15,10 +17,9 @@ const VISIT_MINUTES: Record<string, number> = {
   Monastery: 60,
   Cafe: 60,
   Food: 60,
-  Camp: 60,
+  Restaurant: 60,
   "Pinned spot": 60,
   Place: 60,
-  Stay: 30,
   Lake: 75,
   Cave: 75,
   Garden: 75,
@@ -68,7 +69,7 @@ const OUTDOORS = new Set([
 ]);
 
 /** Places with somewhere to eat: reach one around lunchtime and lunch happens there. */
-const FOOD_PLACES = new Set(["Town", "City", "Village", "Beach", "Hill station", "Island", "Area", "Cafe", "Food"]);
+const FOOD_PLACES = new Set(["Town", "City", "Village", "Beach", "Hill station", "Island", "Area", "Cafe", "Food", "Restaurant"]);
 
 export const DAY_START_DEFAULT = 8 * 60;
 /** The start times the group can pick: 5:00 AM to 11:00 AM, every half hour. */
@@ -84,8 +85,9 @@ const LUNCH_MINUTES = 60;
 /** A day still going after this gets a "long day" warning. */
 const LATE = 21 * 60;
 
+/** A hotel or other stay takes no time: the day's clock stops at check-in. */
 export function visitMinutes(type: string): number {
-  return VISIT_MINUTES[type] ?? DEFAULT_VISIT;
+  return isStay(type) ? 0 : (VISIT_MINUTES[type] ?? DEFAULT_VISIT);
 }
 
 /**

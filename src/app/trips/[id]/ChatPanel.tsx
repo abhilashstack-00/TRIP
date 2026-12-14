@@ -16,7 +16,7 @@ type Props = {
   main: Place;
   hilly: boolean;
   onSend: (body: string) => Promise<void>;
-  onOpenPlaces: () => void;
+  onOpenPlan: () => void;
 };
 
 const LINK = /(https?:\/\/[^\s]+)/g;
@@ -34,7 +34,7 @@ function withLinks(text: string): ReactNode[] {
   );
 }
 
-export function ChatPanel({ meId, messages, people, numbered, main, onSend, onOpenPlaces }: Props) {
+export function ChatPanel({ meId, messages, people, numbered, main, onSend, onOpenPlan }: Props) {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,7 +67,7 @@ export function ChatPanel({ meId, messages, people, numbered, main, onSend, onOp
     <>
       <div className="chat" ref={log} aria-live="polite" aria-label="Trip chat">
         {messages.length === 0 ? (
-          <div className="empty">No messages yet. Say hi, or add the first place on the Places tab.</div>
+          <div className="empty">No messages yet. Say hi, or add the first place in Explore.</div>
         ) : null}
         {messages.map((m) => {
           const who = people[m.user_id];
@@ -82,8 +82,8 @@ export function ChatPanel({ meId, messages, people, numbered, main, onSend, onOp
                 <div className="pc">
                   <button
                     type="button"
-                    onClick={onOpenPlaces}
-                    aria-label={`${card.n}. ${card.tp.place.name}, ${roadKm(main, card.tp.place)} km from ${main.name}. Show in Places`}
+                    onClick={onOpenPlan}
+                    aria-label={`${card.n}. ${card.tp.place.name}, ${roadKm(main, card.tp.place)} km from ${main.name}. Show in the plan`}
                     style={{ minHeight: 0, padding: 0, textAlign: "left", color: "inherit" }}
                   >
                     <b>

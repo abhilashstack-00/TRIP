@@ -19,3 +19,9 @@ export function directionsUrl(stops: Point[]): string {
   if (shown.length > 1) params.set("waypoints", shown.slice(0, -1).map(at).join("|"));
   return `https://www.google.com/maps/dir/?${params}`;
 }
+
+/** A Google Maps search for a named place, where its reviews, photos and prices are. */
+export function searchUrl(name: string, near: (string | null)[]): string {
+  const query = [name, ...near].filter(Boolean).join(", ");
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}

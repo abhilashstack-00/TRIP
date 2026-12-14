@@ -1,9 +1,11 @@
 import "server-only";
 import { cacheLife } from "next/cache";
 import { OUTSIDE_USER_AGENT } from "@/lib/server-auth";
-import type { FoundPlace } from "@/lib/types";
+import type { ExploreKind } from "@/lib/placekinds";
+import type { FoundPlace, NearbySpot } from "@/lib/types";
 
-// OpenStreetMap's Nominatim geocoder, used for "add a place by name" and "tap the map to add a spot".
+// OpenStreetMap's Nominatim geocoder, used for "add a place by name", "tap the map to add a spot"
+// and the hotels, cafes and restaurants in Explore.
 // It needs no API key. Its usage policy allows light use only (about one request a second, no
 // search-as-you-type), so the app calls it on explicit actions, caches answers for a day, and only
 // signed-in people can use it. Swap it for Google Places or Ola Maps (as the design doc plans) before
@@ -17,7 +19,7 @@ const TYPE_NAMES: Record<string, string> = {
   viewpoint: "Viewpoint",
   mountain_pass: "Viewpoint",
   cafe: "Cafe",
-  restaurant: "Food",
+  restaurant: "Restaurant",
   village: "Village",
   hamlet: "Village",
   town: "Town",
@@ -38,9 +40,13 @@ const TYPE_NAMES: Record<string, string> = {
   nature_reserve: "Park",
   park: "Park",
   camp_site: "Camp",
-  hotel: "Stay",
-  guest_house: "Stay",
-  hostel: "Stay",
+  hotel: "Hotel",
+  guest_house: "Guest house",
+  hostel: "Hostel",
+  resort: "Resort",
+  motel: "Motel",
+  chalet: "Cottage",
+  apartment: "Apartment",
 };
 
 /** Features that make poor trip places on their own: tap a road and you mean the spot, not the road. */
@@ -48,6 +54,7 @@ const NOT_A_PLACE = new Set(["highway", "building", "landuse", "boundary", "rail
 
 export type NominatimResult = {
   osm_type?: string;
+  extratags?: Record<string, string> | null;
   osm_id?: number;
   lat: string;
   lon: string;
@@ -127,4 +134,98 @@ export async function placeAt(lat: number, lng: number): Promise<FoundPlace | nu
     lat,
     lng,
   };
+}
+
+/** What each Explore kind asks Nominatim for. Its "amenity" search also matches names, so "resort" finds resorts tagged as hotels. */
+const NEARBY_SEARCHES: Record<Exclude<ExploreKind, "sights">, string[]> = {
+  stays: ["hotel", "guest_house", "resort"],
+  cafes: ["cafe"],
+  food: ["restaurant"],
+};
+
+/** The OpenStreetMap tags each kind accepts, so a search for "resort" can't bring back a resort's restaurant. */
+const NEARBY_TAGS: Record<Exclude<ExploreKind, "sights">, Set<string>> = {
+  stays: new Set(["hotel", "guest_house", "hostel", "motel", "resort", "chalet", "apartment", "camp_site"]),
+  cafes: new Set(["cafe"]),
+  food: new Set(["restaurant"]),
+};
+
+const words = (v: string) => v.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+
+function nearbyOf(r: NominatimResult): NearbySpot | null {
+  if (!r.osm_type || !r.osm_id || !r.name) return null;
+  const t = r.extratags ?? {};
+  const a = r.address ?? {};
+  const { district, state } = where(a);
+  let type = typeOf(r);
+  if (r.type === "guest_house" && /homestay/i.test(`${t.guest_house ?? ""} ${r.name}`)) type = "Homestay";
+  if (r.type === "camp_site") type = "Camp";
+  const site = (t.website ?? t["contact:website"] ?? "").split(";")[0].trim();
+  const phone = (t.phone ?? t["contact:phone"] ?? t["contact:mobile"] ?? "").split(/[;,]/)[0].replace(/[^\d+ ]/g, "").trim();
+  const stars = Number.parseInt(t.stars ?? "", 10);
+  const veg = t["diet:vegetarian"];
+  return {
+    id: `${r.osm_type}/${r.osm_id}`,
+    name: r.name.slice(0, 120),
+    type,
+    lat: Number(r.lat),
+    lng: Number(r.lon),
+    locality: a.hamlet ?? a.neighbourhood ?? a.suburb ?? a.village ?? a.town ?? a.city ?? null,
+    district,
+    state,
+    cuisine: t.cuisine
+      ? t.cuisine
+          .split(";")
+          .map((c) => words(c.trim()))
+          .filter(Boolean)
+          .slice(0, 3)
+          .join(", ")
+      : null,
+    veg: veg === "only" ? "only" : veg === "yes" ? "options" : null,
+    stars: stars >= 1 && stars <= 7 ? stars : null,
+    website: /^https?:\/\//i.test(site) ? site : /^www\./i.test(site) ? `https://${site}` : null,
+    phone: phone.replace(/\D/g, "").length >= 8 ? phone : null,
+  };
+}
+
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/**
+ * Hotels and guest houses, cafes, or restaurants within `radiusKm` of a point, nearest first.
+ * Nominatim gives at most 40 per search, ranked by how well known they are, which is plenty for a
+ * few km around a destination. Its usage policy allows one request a second, so the searches for
+ * stays run one after another. Cached for a day per area.
+ */
+export async function spotsAround(
+  kind: Exclude<ExploreKind, "sights">,
+  lat: number,
+  lng: number,
+  radiusKm: number,
+): Promise<NearbySpot[]> {
+  "use cache";
+  cacheLife("days");
+
+  const dLat = radiusKm / 111;
+  const dLng = radiusKm / (111 * Math.cos((lat * Math.PI) / 180));
+  const viewbox = [lng - dLng, lat + dLat, lng + dLng, lat - dLat].map((v) => v.toFixed(4)).join(",");
+  const found = new Map<string, { spot: NearbySpot; km: number }>();
+  for (const [i, amenity] of NEARBY_SEARCHES[kind].entries()) {
+    if (i) await pause(1100);
+    const rows = (await nominatim("search", {
+      amenity,
+      viewbox,
+      bounded: "1",
+      limit: "40",
+      extratags: "1",
+      countrycodes: "in",
+    })) as NominatimResult[];
+    for (const r of rows) {
+      if (!NEARBY_TAGS[kind].has(r.type ?? "")) continue;
+      const spot = nearbyOf(r);
+      if (!spot || found.has(spot.id)) continue;
+      const km = Math.hypot((spot.lat - lat) * 111, (spot.lng - lng) * 111 * Math.cos((lat * Math.PI) / 180));
+      if (km <= radiusKm) found.set(spot.id, { spot, km });
+    }
+  }
+  return [...found.values()].sort((a, b) => a.km - b.km).map(({ spot }) => spot);
 }
