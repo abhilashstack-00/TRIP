@@ -19,6 +19,7 @@ import { filterGems, useGems, type GemFilter } from "@/lib/gems";
 import { isHilly, roadKm, straightKm } from "@/lib/geo";
 import { api, saveGem, savePlace } from "@/lib/places";
 import { roadFor, useRoads } from "@/lib/roads";
+import { DAY_START_DEFAULT, dayDate, dayTimeline, sunTimes } from "@/lib/timeline";
 import type { FoundPlace, Gem, Member, Message, Place, PlaceSource, Profile, Trip, TripPlace } from "@/lib/types";
 import { ChatPanel } from "./ChatPanel";
 import { GemsPanel } from "./GemsPanel";
@@ -283,6 +284,15 @@ export function TripRoom({ id }: { id: string }) {
     }
   }
 
+  async function setDayStart(minutes: number) {
+    setTrip((t) => (t ? { ...t, day_start: minutes } : t));
+    const { error } = await supabase().rpc("set_trip_day_start", { p_trip: id, p_minutes: minutes });
+    if (error) {
+      await loadTrip();
+      throw new Error(errorText(error));
+    }
+  }
+
   async function saveBudget(next: BudgetSettings) {
     const { error } = await supabase().rpc("set_trip_budget", {
       p_trip: id,
@@ -371,6 +381,8 @@ export function TripRoom({ id }: { id: string }) {
     .filter(Boolean)
     .join(" · ");
 
+  const hilly = isHilly(trip.main);
+
   // Every place someone added is on the trip (there's no voting). Numbers follow the plan: Day 1's
   // places in visiting order, then Day 2's, and so on, then places not on a day. So each day's
   // numbers count up along its route, and the map, Places and Plan tabs all agree.
@@ -385,8 +397,8 @@ export function TripRoom({ id }: { id: string }) {
       const a = chain[i];
       const road = roadFor(roads, a, b);
       return road
-        ? { path: road.path, km: road.km, road: true }
-        : { path: [[a.lat, a.lng], [b.lat, b.lng]] as [number, number][], km: roadKm(a, b), road: false };
+        ? { path: road.path, km: road.km, minutes: road.minutes as number | null, road: true }
+        : { path: [[a.lat, a.lng], [b.lat, b.lng]] as [number, number][], km: roadKm(a, b), minutes: null, road: false };
     });
   };
   const withNumber = <S extends { tp: TripPlace }>(s: S) => ({ ...s, n: numberOf.get(s.tp.id)! });
@@ -394,12 +406,24 @@ export function TripRoom({ id }: { id: string }) {
     ...planned,
     days: planned.days.map((d) => {
       const legs = legsOf(d);
+      // Clock times for the day, with sunset where the day ends (when the trip has dates).
+      const date = dayDate(trip.start_date, d.day);
+      const last = d.stops[d.stops.length - 1]?.tp.place;
+      const sun = date && last ? sunTimes(date, last.lat, last.lng) : null;
       return {
         ...d,
         stops: d.stops.map(withNumber),
         from: d.from && withNumber(d.from),
         legs,
         km: Math.round(legs.reduce((sum, leg) => sum + leg.km, 0)),
+        timeline: dayTimeline({
+          startAt: trip.day_start ?? DAY_START_DEFAULT,
+          stops: d.stops.map(({ tp }) => tp.place),
+          legs,
+          startsElsewhere: !!d.from,
+          sunset: sun?.sunset ?? null,
+          hilly,
+        }),
       };
     }),
     unplanned: planned.unplanned.map(withNumber),
@@ -424,7 +448,6 @@ export function TripRoom({ id }: { id: string }) {
         }));
   const shownDay = routes.some((r) => r.day === focusDay) ? focusDay : null;
   const roster = members.map((m) => people[m.user_id]).filter(Boolean);
-  const hilly = isHilly(trip.main);
   const centres: Spot[] = [
     { name: trip.main.name, lat: trip.main.lat, lng: trip.main.lng },
     ...tripPlaces.map((tp) => ({ name: tp.place.name, lat: tp.place.lat, lng: tp.place.lng })),
@@ -507,6 +530,7 @@ export function TripRoom({ id }: { id: string }) {
               onSetOrder={setOrder}
               onFitLoose={() => fitLoose(tripPlaces)}
               onSaveBudget={saveBudget}
+              onSetDayStart={setDayStart}
               onLock={setLocked}
             />
           ) : (

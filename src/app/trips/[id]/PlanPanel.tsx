@@ -7,6 +7,7 @@ import { directionsUrl } from "@/lib/gmaps";
 import { dateRange, inr, tripDayDate, tripDays } from "@/lib/format";
 import { driveTime, roadKm } from "@/lib/geo";
 import { api } from "@/lib/places";
+import { clockText, DAY_START_CHOICES, durationText, timeRange, type DayTimeline, type Gap, type Visit } from "@/lib/timeline";
 import type { BudgetTier, FoundPlace, TravelMode, Trip, TripPlace } from "@/lib/types";
 
 export type BudgetSettings = {
@@ -25,18 +26,23 @@ type Props = {
   memberCount: number;
   /** The trip's places with their numbers from the Places list. */
   shortlist: Numbered[];
-  /** The places laid out by day, in visiting order (shared with the map). */
-  plan: DayPlan<Numbered>;
+  /** The places laid out by day, in visiting order (shared with the map), each day with its clock times. */
+  plan: TimedPlan;
   onSetDays: (ids: string[], days: (number | null)[]) => Promise<void>;
   /** Fixes a day's order, first to last, or with null puts the day back in auto order. */
   onSetOrder: (day: number, ids: string[] | null) => Promise<void>;
   /** Puts every place that isn't on a day onto the day it fits best. */
   onFitLoose: () => Promise<void>;
   onSaveBudget: (next: BudgetSettings) => Promise<void>;
+  /** When each day starts, in minutes after midnight. */
+  onSetDayStart: (minutes: number) => Promise<void>;
   onLock: (locked: boolean) => Promise<void>;
 };
 
 type Numbered = { tp: TripPlace; n: number };
+type TimedPlan = Omit<DayPlan<Numbered>, "days"> & {
+  days: (DayPlan<Numbered>["days"][number] & { timeline: DayTimeline | null })[];
+};
 
 // The starting city is looked up once per name and shared by every trip that uses it.
 const cityLookups = new Map<string, Promise<FoundPlace | null>>();
@@ -62,7 +68,8 @@ const lowerFirst = (s: string) => (/^[A-Z]{2}/.test(s) ? s : s.charAt(0).toLower
 const money = (r: Range) => (roundRupees(r[0]) === roundRupees(r[1]) ? inr(roundRupees(r[0])) : `${inr(roundRupees(r[0]))} to ${inr(roundRupees(r[1]))}`);
 
 export function PlanPanel(props: Props) {
-  const { trip, isAdmin, locked, hilly, memberCount, shortlist, plan, onSetDays, onSetOrder, onFitLoose, onSaveBudget, onLock } = props;
+  const { trip, isAdmin, locked, hilly, memberCount, shortlist, plan, onSetDays, onSetOrder, onFitLoose, onSaveBudget, onSetDayStart, onLock } =
+    props;
   const main = trip.main;
   const settings: BudgetSettings = {
     tier: trip.budget_tier,
@@ -168,8 +175,12 @@ export function PlanPanel(props: Props) {
     [dateRange(trip.start_date, trip.end_date), trip.start_city ? `from ${trip.start_city}` : ""].filter(Boolean).join(", "),
     "",
     ...days.map(
-      ({ day, stops }) =>
-        `Day ${day}${trip.start_date ? ` (${tripDayDate(trip.start_date, day)})` : ""}: ${stops.length ? stops.map((s) => s.tp.place.name).join(", ") : "free day"}`,
+      ({ day, stops, timeline }) =>
+        `Day ${day}${trip.start_date ? ` (${tripDayDate(trip.start_date, day)})` : ""}: ${
+          stops.length
+            ? stops.map((s, i) => (timeline ? `${clockText(timeline.visits[i].arrive)} ${s.tp.place.name}` : s.tp.place.name)).join(", ")
+            : "free day"
+        }`,
     ),
     "",
     `About ${money(total)} per person (${TIERS[settings.tier].label.toLowerCase()}${settings.travelMode ? `, ${lowerFirst(TRAVEL[settings.travelMode])}` : ""})`,
@@ -430,12 +441,26 @@ export function PlanPanel(props: Props) {
             day menu and the arrows.
           </p>
         ) : null}
+        {shortlist.length ? (
+          <label className="plan-start">
+            Days start at
+            <select value={trip.day_start} disabled={frozen} onChange={(e) => run(() => onSetDayStart(Number(e.target.value)))}>
+              {[...new Set([...DAY_START_CHOICES, trip.day_start])]
+                .sort((a, b) => a - b)
+                .map((m) => (
+                  <option key={m} value={m}>
+                    {clockText(m)}
+                  </option>
+                ))}
+            </select>
+          </label>
+        ) : null}
 
         {shortlist.length === 0 ? (
           <div className="empty">No places yet. Add some in the Places tab, then plan the days here.</div>
         ) : (
           <>
-            {days.map(({ day, stops, km, saveKm, manual, from, colour }) => {
+            {days.map(({ day, stops, km, saveKm, manual, from, colour, timeline }) => {
               const ids = stops.map(({ tp }) => tp.id);
               const swap = (i: number, j: number) => {
                 const next = [...ids];
@@ -468,21 +493,37 @@ export function PlanPanel(props: Props) {
                     ) : null}
                   </div>
                   <p className="sub">
-                    {daySummary(stops.length, km, from?.tp.place.name ?? null, hilly)}
+                    {daySummary(stops.length, km, from?.tp.place.name ?? null, timeline ? durationText(timeline.driveMinutes) : driveTime(km, hilly))}
                     {manual && saveKm >= 2 ? ` · Auto order would save about ${saveKm} km` : null}
                   </p>
+                  {timeline ? (
+                    <p className="plan-times">
+                      {from ? `Leave ${from.tp.place.name} at ${clockText(timeline.start)}` : `Start at ${clockText(timeline.start)}`}
+                      {` · done around ${clockText(timeline.end)}`}
+                      {timeline.sunset !== null ? ` · sunset about ${clockText(timeline.sunset)}` : ""}
+                    </p>
+                  ) : null}
+                  {timeline?.warnings.map((w) => (
+                    <p key={w} className="plan-warn">
+                      {w}
+                    </p>
+                  ))}
                   {stops.map(({ tp, n }, i) => (
-                    <StopRow
-                      key={tp.id}
-                      tp={tp}
-                      n={n}
-                      dayCount={dayCount}
-                      disabled={frozen}
-                      onMove={(d) => run(() => onSetDays([tp.id], [d]))}
-                      drag={dragRow(tp.id, day, ids)}
-                      onEarlier={stops.length > 1 ? (i > 0 ? () => swap(i, i - 1) : null) : undefined}
-                      onLater={stops.length > 1 ? (i < stops.length - 1 ? () => swap(i, i + 1) : null) : undefined}
-                    />
+                    <div key={tp.id} className="plan-slot">
+                      {timeline?.before[i].map((gap) => <GapLine key={`${gap.kind}:${gap.start}`} gap={gap} />)}
+                      <StopRow
+                        tp={tp}
+                        n={n}
+                        dayCount={dayCount}
+                        disabled={frozen}
+                        onMove={(d) => run(() => onSetDays([tp.id], [d]))}
+                        drag={dragRow(tp.id, day, ids)}
+                        onEarlier={stops.length > 1 ? (i > 0 ? () => swap(i, i - 1) : null) : undefined}
+                        onLater={stops.length > 1 ? (i < stops.length - 1 ? () => swap(i, i + 1) : null) : undefined}
+                        visit={timeline?.visits[i]}
+                        sunset={timeline?.sunset ?? null}
+                      />
+                    </div>
                   ))}
                   {stops.length ? (
                     <a
@@ -523,6 +564,13 @@ export function PlanPanel(props: Props) {
             ) : null}
           </>
         )}
+        {shortlist.length ? (
+          <p className="small">
+            Clock times are rough: about 1 h at a temple, 1.5 h at a waterfall or fort, 2.5 h at a beach and so on, an
+            hour for lunch, and each drive at the slower of the road estimate and about {hilly ? 28 : 40} km/h.
+            {trip.start_date ? " Sunset is worked out for each day's date and place." : " Add trip dates to see sunset times."}
+          </p>
+        ) : null}
       </section>
 
       {/* Share and lock */}
@@ -545,11 +593,29 @@ export function PlanPanel(props: Props) {
 }
 
 /** What a day's driving looks like: from where it starts (the day before's last place), or a free day. */
-function daySummary(places: number, km: number, fromName: string | null, hilly: boolean): string {
+function daySummary(places: number, km: number, fromName: string | null, onRoad: string): string {
   if (!places) return fromName ? `A free day around ${fromName}` : "A free day, or for getting there";
-  if (fromName) return `About ${km} km from ${fromName}, ${driveTime(km, hilly)} on the road`;
+  if (fromName) return `About ${km} km from ${fromName}, ${onRoad} on the road`;
   if (places === 1) return "The trip starts here";
-  return `Starts here · about ${km} km between these places, ${driveTime(km, hilly)} on the road`;
+  return `Starts here · about ${km} km between these places, ${onRoad} on the road`;
+}
+
+/** A drive or lunch break between two places in a day's timeline. */
+function GapLine({ gap }: { gap: Gap }) {
+  if (gap.kind === "lunch") {
+    return (
+      <div className="plan-gap">
+        <span className="plan-clock">{timeRange(gap.start, gap.end)}</span> Lunch break
+      </div>
+    );
+  }
+  const minutes = gap.end - gap.start - (gap.lunchOnWay ? 60 : 0);
+  return (
+    <div className="plan-gap">
+      <span className="plan-clock">{timeRange(gap.start, gap.end)}</span> Drive about {durationText(minutes)}, {Math.round(gap.km)} km
+      {gap.lunchOnWay ? ", with a lunch stop on the way" : ""}
+    </div>
+  );
 }
 
 type RowDrag = {
@@ -574,6 +640,8 @@ function StopRow({
   drag,
   onEarlier,
   onLater,
+  visit,
+  sunset = null,
 }: {
   tp: TripPlace;
   n: number;
@@ -583,6 +651,9 @@ function StopRow({
   drag?: RowDrag;
   onEarlier?: (() => void) | null;
   onLater?: (() => void) | null;
+  /** When you'd be here, on a planned day. */
+  visit?: Visit;
+  sunset?: number | null;
 }) {
   const day = tp.day_no && tp.day_no <= dayCount ? tp.day_no : null;
   const ordered = onEarlier !== undefined;
@@ -599,7 +670,23 @@ function StopRow({
       <span className="num">{n}</span>
       <div>
         <strong>{tp.place.name}</strong>
-        <div className="sub">{tp.place.type}</div>
+        <div className="sub">
+          {tp.place.type}
+          {visit ? (
+            <>
+              {" · "}
+              <span className="plan-clock">{timeRange(visit.arrive, visit.leave)}</span>
+              {visit.lunch ? ", with lunch here" : ""}
+            </>
+          ) : null}
+        </div>
+        {visit?.dark && sunset !== null ? (
+          <div className="plan-warn">
+            {visit.dark === "after"
+              ? `Dark by then: sunset is about ${clockText(sunset)}. Go earlier to see it in daylight.`
+              : `Sunset is about ${clockText(sunset)}, before you'd finish here.`}
+          </div>
+        ) : null}
       </div>
       {ordered ? (
         <div className="plan-order">

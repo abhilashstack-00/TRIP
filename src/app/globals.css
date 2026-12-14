@@ -1087,3 +1087,45 @@ a {
   min-height: 38px;
   font-size: 15px;
 }
+
+/* Day timeline: the start time picker, clock times, drives and lunch between places, sunset and warnings. */
+.plan-start {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 15px;
+}
+.plan-start select {
+  min-height: 40px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  color: var(--ink);
+  font: inherit;
+  padding: 0 8px;
+}
+.plan-times {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.plan-warn {
+  margin: 2px 0 6px;
+  font-size: 14px;
+  color: var(--acc);
+}
+.plan-stop .plan-warn {
+  margin: 2px 0 0;
+}
+.plan-gap {
+  margin-left: 42px;
+  padding: 2px 0 2px 10px;
+  border-left: 2px dotted var(--line);
+  font-size: 14px;
+  color: var(--mute);
+}
+.plan-clock {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

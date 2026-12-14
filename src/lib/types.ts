@@ -50,6 +50,8 @@ export type Trip = {
   travel_mode: TravelMode | null;
   /** People sharing a room, 1 to 4. */
   room_sharing: number;
+  /** When each day of the plan starts, in minutes after midnight (480 = 8:00 AM). */
+  day_start: number;
   main: Place;
 };
 

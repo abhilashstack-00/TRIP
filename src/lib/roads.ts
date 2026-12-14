@@ -12,7 +12,7 @@ import { supabase } from "@/lib/supabase";
 type Point = { lat: number; lng: number };
 
 /** A road between two places: its km and its shape, running from the key's first end to its second. */
-export type RoadLeg = { km: number; path: [number, number][] };
+export type RoadLeg = { km: number; minutes: number; path: [number, number][] };
 
 const SPACING_MS = 1600;
 
@@ -29,7 +29,7 @@ export function roadFor(roads: Map<string, RoadLeg>, a: Point, b: Point): RoadLe
   const { key, flipped } = legKey(a, b);
   const leg = roads.get(key);
   if (!leg) return null;
-  return flipped ? { km: leg.km, path: [...leg.path].reverse() } : leg;
+  return flipped ? { ...leg, path: [...leg.path].reverse() } : leg;
 }
 
 /** Google's encoded polyline format (precision 5), as both routing services send it. */
@@ -57,8 +57,12 @@ export function decodePath(text: string): [number, number][] {
   return points;
 }
 
-type Saved = { key: string; km: number; path: string };
-const toLeg = (row: { km: number | string; path: string }): RoadLeg => ({ km: Number(row.km), path: decodePath(row.path) });
+type Saved = { key: string; km: number; minutes: number; path: string };
+const toLeg = (row: { km: number | string; minutes: number; path: string }): RoadLeg => ({
+  km: Number(row.km),
+  minutes: Number(row.minutes),
+  path: decodePath(row.path),
+});
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -90,7 +94,7 @@ export function useRoads(pairs: [Point, Point][]): Map<string, RoadLeg> {
           const unchecked = w.wanted.filter((k) => !w.checked.has(k));
           if (unchecked.length) {
             unchecked.forEach((k) => w.checked.add(k));
-            const { data } = await supabase().from("route_legs").select("key, km, path").in("key", unchecked);
+            const { data } = await supabase().from("route_legs").select("key, km, minutes, path").in("key", unchecked);
             const saved = (data ?? []) as Saved[];
             saved.forEach((row) => w.asked.add(row.key));
             if (saved.length) setRoads((cur) => new Map([...cur, ...saved.map((row) => [row.key, toLeg(row)] as const)]));
