@@ -495,7 +495,7 @@ export function TripRoom({ id }: { id: string }) {
           <p>
             Tap anywhere on the map to add that spot. Numbers match the Places list.
             {routes.length
-              ? " Lines follow your places in order, one colour per day. Each day starts where the day before ended."
+              ? " Lines follow your places in order, one colour per day, with rough road km between places. Each day starts where the day before ended."
               : !gemArea && shortlist.length
                 ? " Put places on days in the Plan tab to see each day's route here."
                 : null}

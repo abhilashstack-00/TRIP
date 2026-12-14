@@ -12,7 +12,7 @@ export type MapGem = Gem & { added: boolean };
 /** The circle Hidden gems is searching, shown while that tab is open. */
 export type GemArea = { name: string; lat: number; lng: number; radiusKm: number };
 export type Spot = { name: string; lat: number; lng: number };
-/** One day out: from the main destination through its places in order, and back. */
+/** One day's drive: from where the day starts (the day before's last place) through its places in order. */
 export type MapRoute = { day: number; colour: string; stops: [number, number][]; label: string };
 type Home = { name: string; lat: number; lng: number };
 
@@ -201,6 +201,47 @@ function GemMarker({ gem, home, onAddGem }: { gem: MapGem; home: Home; onAddGem:
  * A day's loop drawn in its colour: solid out through the places in visiting order, dashed for the
  * drive back, so the direction reads at a glance. Other days fade while one is picked.
  */
+/** A leg's road km, as a small label centred on the point it's given. */
+function legIcon(km: number, colour: string) {
+  return L.divIcon({ className: "kk-leg", html: `<span style="border-color:${colour}">${km} km</span>`, iconSize: [0, 0] });
+}
+
+/** Leaves out a leg's label when the leg is shorter than this on screen, so labels don't sit on the pins. */
+const LABEL_ROOM_PX = 70;
+
+/**
+ * Each leg's road km, written halfway along its line: the same numbers that add up to the day's
+ * total in the Plan tab. Only the picked day's, when one is picked. A leg too short to fit a label
+ * at this zoom goes without until you zoom in.
+ */
+function LegLabels({ routes, focusDay }: { routes: MapRoute[]; focusDay: number | null }) {
+  const map = useMap();
+  const [zoom, setZoom] = useState(() => map.getZoom());
+  useMapEvents({ zoomend: () => setZoom(map.getZoom()) });
+  return (
+    <>
+      {routes
+        .filter((r) => focusDay === null || r.day === focusDay)
+        .flatMap((r) =>
+          r.stops.slice(1).map((b, i) => {
+            const a = r.stops[i];
+            if (map.project(a, zoom).distanceTo(map.project(b, zoom)) < LABEL_ROOM_PX) return null;
+            const km = roadKm({ lat: a[0], lng: a[1] }, { lat: b[0], lng: b[1] });
+            return (
+              <Marker
+                key={`${r.day}:${i}:${a.join()}:${b.join()}`}
+                position={[(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]}
+                icon={legIcon(km, r.colour)}
+                interactive={false}
+                keyboard={false}
+              />
+            );
+          }),
+        )}
+    </>
+  );
+}
+
 /** One day's drive: from where the day starts, through its places in order. */
 function RouteLine({ route, faded }: { route: MapRoute; faded: boolean }) {
   if (route.stops.length < 2) return null;
@@ -233,6 +274,7 @@ export default function TripMap({ home, showHome, pins, gems, area, lookup, onAd
         .map((r) => (
           <RouteLine key={r.day} route={r} faded={focusDay !== null && r.day !== focusDay} />
         ))}
+      <LegLabels routes={routes} focusDay={focusDay} />
       {gems.map((g) => (
         <GemMarker key={g.id} gem={g} home={home} onAddGem={onAddGem} />
       ))}
