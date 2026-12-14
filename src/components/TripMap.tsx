@@ -17,7 +17,10 @@ export type MapRoute = { day: number; colour: string; stops: [number, number][];
 type Home = { name: string; lat: number; lng: number };
 
 type Props = {
+  /** The main destination: the map starts there, and gem and tapped-spot distances are from it. */
   home: Home;
+  /** Mark the main destination on the map. Left off once the trip has places, as routes don't run through it. */
+  showHome: boolean;
   pins: MapPin[];
   gems: MapGem[];
   area: GemArea | null;
@@ -57,14 +60,14 @@ function FitView({ home, pins, area, focus }: { home: Home; pins: MapPin[]; area
       return;
     }
     if (focus) {
-      map.fitBounds(L.latLngBounds([[home.lat, home.lng], ...focus.stops]), { padding: [36, 36], maxZoom: 13 });
+      map.fitBounds(L.latLngBounds(focus.stops), { padding: [36, 36], maxZoom: 13 });
       return;
     }
     if (!pins.length) {
       map.setView([home.lat, home.lng], 10);
       return;
     }
-    const bounds = L.latLngBounds([[home.lat, home.lng], ...pins.map((p) => [p.lat, p.lng] as [number, number])]);
+    const bounds = L.latLngBounds(pins.map((p) => [p.lat, p.lng] as [number, number]));
     map.fitBounds(bounds, { padding: [36, 36], maxZoom: 12 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, key, home.lat, home.lng]);
@@ -198,24 +201,18 @@ function GemMarker({ gem, home, onAddGem }: { gem: MapGem; home: Home; onAddGem:
  * A day's loop drawn in its colour: solid out through the places in visiting order, dashed for the
  * drive back, so the direction reads at a glance. Other days fade while one is picked.
  */
-function RouteLine({ home, route, faded }: { home: Home; route: MapRoute; faded: boolean }) {
-  const start: [number, number] = [home.lat, home.lng];
-  const out = [start, ...route.stops];
-  const back = [route.stops[route.stops.length - 1], start];
+/** One day's drive: from where the day starts, through its places in order. */
+function RouteLine({ route, faded }: { route: MapRoute; faded: boolean }) {
+  if (route.stops.length < 2) return null;
   const look = { color: route.colour, weight: faded ? 3 : 4, opacity: faded ? 0.2 : 0.9, lineCap: "round" as const };
   return (
-    <>
-      <Polyline positions={out} pathOptions={look}>
-        <Tooltip sticky>{route.label}</Tooltip>
-      </Polyline>
-      <Polyline positions={back} pathOptions={{ ...look, dashArray: "4 8", opacity: faded ? 0.15 : 0.7 }}>
-        <Tooltip sticky>{route.label}</Tooltip>
-      </Polyline>
-    </>
+    <Polyline positions={route.stops} pathOptions={look}>
+      <Tooltip sticky>{route.label}</Tooltip>
+    </Polyline>
   );
 }
 
-export default function TripMap({ home, pins, gems, area, lookup, onAddSpot, onAddGem, onGemsNear, routes, focusDay }: Props) {
+export default function TripMap({ home, showHome, pins, gems, area, lookup, onAddSpot, onAddGem, onGemsNear, routes, focusDay }: Props) {
   const focus = routes.find((r) => r.day === focusDay) ?? null;
   return (
     <MapContainer center={[home.lat, home.lng]} zoom={10} scrollWheelZoom={false} style={{ height: "100%", width: "100%" }}>
@@ -234,16 +231,18 @@ export default function TripMap({ home, pins, gems, area, lookup, onAddSpot, onA
       {[...routes]
         .sort((a, b) => Number(a.day === focusDay) - Number(b.day === focusDay))
         .map((r) => (
-          <RouteLine key={r.day} home={home} route={r} faded={focusDay !== null && r.day !== focusDay} />
+          <RouteLine key={r.day} route={r} faded={focusDay !== null && r.day !== focusDay} />
         ))}
       {gems.map((g) => (
         <GemMarker key={g.id} gem={g} home={home} onAddGem={onAddGem} />
       ))}
-      <Marker position={[home.lat, home.lng]} icon={homeIcon} title={home.name} alt={home.name}>
-        <Tooltip permanent direction="right" offset={[8, 0]}>
-          {home.name}
-        </Tooltip>
-      </Marker>
+      {showHome ? (
+        <Marker position={[home.lat, home.lng]} icon={homeIcon} title={home.name} alt={home.name}>
+          <Tooltip permanent direction="right" offset={[8, 0]}>
+            {home.name}
+          </Tooltip>
+        </Marker>
+      ) : null}
       {pins.map((p) => (
         <Marker
           key={`${p.id}:${p.n}`}

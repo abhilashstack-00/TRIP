@@ -147,9 +147,9 @@ export function PlanPanel(props: Props) {
     const anyPlanned = shortlist.some(({ tp }) => tp.day_no);
     if (anyPlanned && !window.confirm("Plan every place again? This replaces the days you have now.")) return;
     const plan = autoPlan(
-      main,
       shortlist.map(({ tp }) => ({ id: tp.id, lat: tp.place.lat, lng: tp.place.lng })),
       dayCount,
+      main,
     );
     const ids = shortlist.map(({ tp }) => tp.id);
     run(() => onSetDays(ids, ids.map((id) => plan.get(id) ?? null)));
@@ -434,7 +434,7 @@ export function PlanPanel(props: Props) {
           <div className="empty">No places yet. Add some in the Places tab, then plan the days here.</div>
         ) : (
           <>
-            {days.map(({ day, stops, km, bestKm, manual, colour }) => {
+            {days.map(({ day, stops, km, saveKm, manual, from, colour }) => {
               const ids = stops.map(({ tp }) => tp.id);
               const swap = (i: number, j: number) => {
                 const next = [...ids];
@@ -467,10 +467,8 @@ export function PlanPanel(props: Props) {
                     ) : null}
                   </div>
                   <p className="sub">
-                    {stops.length
-                      ? `About ${km} km round trip, ${driveTime(km, hilly)} on the road`
-                      : `In and around ${main.name}, or a free day`}
-                    {manual && km - bestKm >= 2 ? ` · Auto order would save about ${km - bestKm} km` : null}
+                    {daySummary(stops.length, km, from?.tp.place.name ?? null, hilly)}
+                    {manual && saveKm >= 2 ? ` · Auto order would save about ${saveKm} km` : null}
                   </p>
                   {stops.map(({ tp, n }, i) => (
                     <StopRow
@@ -533,6 +531,14 @@ export function PlanPanel(props: Props) {
       {!isAdmin && !locked ? <p className="small">The trip&apos;s admin locks the plan when everyone agrees.</p> : null}
     </>
   );
+}
+
+/** What a day's driving looks like: from where it starts (the day before's last place), or a free day. */
+function daySummary(places: number, km: number, fromName: string | null, hilly: boolean): string {
+  if (!places) return fromName ? `A free day around ${fromName}` : "A free day, or for getting there";
+  if (fromName) return `About ${km} km from ${fromName}, ${driveTime(km, hilly)} on the road`;
+  if (places === 1) return "The trip starts here";
+  return `Starts here · about ${km} km between these places, ${driveTime(km, hilly)} on the road`;
 }
 
 type RowDrag = {

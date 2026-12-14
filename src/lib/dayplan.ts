@@ -1,4 +1,5 @@
-// Grouping the trip's places into days, and the order to visit them in.
+// The trip as one journey: its places in order, day by day. Each day starts where the day before
+// ended (that's where the group sleeps), so nothing loops back to the main destination.
 // Distances use the same rough maths as the rest of the app (see geo.ts).
 
 import { roadKm, straightKm } from "./geo";
@@ -6,99 +7,38 @@ import type { TripPlace } from "./types";
 
 type Point = { lat: number; lng: number };
 type Stop = Point & { id: string };
+type Ordered = Point & { stopNo: number | null };
 
-/** Compass bearing from a to b, 0 to 360 degrees. Good enough to tell "north of town" from "south". */
-function bearing(a: Point, b: Point): number {
-  const rad = (x: number) => (x * Math.PI) / 180;
-  const y = Math.sin(rad(b.lng - a.lng)) * Math.cos(rad(b.lat));
-  const x = Math.cos(rad(a.lat)) * Math.sin(rad(b.lat)) - Math.sin(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.cos(rad(b.lng - a.lng));
-  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
-}
+/** Straight-line km, where a missing end (the trip's start or finish, open either way) costs nothing. */
+const gap = (a: Point | null, b: Point | null) => (a && b ? straightKm(a, b) : 0);
 
-/**
- * Splits places into day trips from the base. Places are swept around the compass (starting at the
- * widest gap, so one cluster isn't cut in two), and the sweep is cut into one run per day so the total
- * driving is as short as possible, with no day holding more than its fair share. The shortest day
- * trips go on the first and last days, which are usually spent travelling. Returns each place's day.
- */
-export function autoPlan(base: Point, stops: Stop[], days: number): Map<string, number> {
-  const plan = new Map<string, number>();
-  if (!stops.length || days < 1) return plan;
+const middleOf = (points: Point[]): Point => ({
+  lat: points.reduce((s, p) => s + p.lat, 0) / points.length,
+  lng: points.reduce((s, p) => s + p.lng, 0) / points.length,
+});
 
-  const around = stops.map((s) => ({ s, angle: bearing(base, s) })).sort((a, b) => a.angle - b.angle);
-  let widest = 0;
-  let start = 0;
-  around.forEach((cur, i) => {
-    const next = around[(i + 1) % around.length];
-    const gap = (next.angle - cur.angle + 360) % 360 || (around.length === 1 ? 360 : 0);
-    if (gap > widest) {
-      widest = gap;
-      start = (i + 1) % around.length;
-    }
-  });
-  const sweep = [...around.slice(start), ...around.slice(0, start)].map((x) => x.s);
-
-  // Least total km to cover the first j places of the sweep in g day trips (each run kept in order).
-  const n = sweep.length;
-  const groups = Math.min(days, n);
-  const most = Math.ceil(n / groups);
-  const knownKm = new Map<number, number>();
-  const runKm = (from: number, to: number) => {
-    const key = from * 1000 + to;
-    if (!knownKm.has(key)) knownKm.set(key, loopKm(base, visitOrder(base, sweep.slice(from, to))));
-    return knownKm.get(key)!;
-  };
-  const best = Array.from({ length: groups + 1 }, () => new Array<number>(n + 1).fill(Infinity));
-  const cutAt = Array.from({ length: groups + 1 }, () => new Array<number>(n + 1).fill(-1));
-  best[0][0] = 0;
-  for (let g = 1; g <= groups; g++) {
-    for (let j = 1; j <= n; j++) {
-      for (let i = Math.max(0, j - most); i < j; i++) {
-        const km = best[g - 1][i] + runKm(i, j);
-        if (km < best[g][j]) {
-          best[g][j] = km;
-          cutAt[g][j] = i;
-        }
-      }
-    }
-  }
-  const runs: { ids: string[]; km: number }[] = [];
-  for (let g = groups, j = n; g > 0; g--) {
-    const i = cutAt[g][j];
-    runs.push({ ids: sweep.slice(i, j).map((s) => s.id), km: runKm(i, j) });
-    j = i;
-  }
-
-  // Shortest runs on day 1 and the last day, longer ones in between.
-  runs.sort((a, b) => a.km - b.km);
-  const order = groups === 1 ? [1] : [1, groups, ...Array.from({ length: groups - 2 }, (_, i) => i + 2)];
-  runs.forEach((run, i) => run.ids.forEach((id) => plan.set(id, order[i])));
-  return plan;
-}
-
-/** Up to this many places, the shortest loop is found exactly; beyond it, a good one. */
+/** Up to this many places, the shortest path is found exactly; beyond it, a good one. */
 const EXACT_UP_TO = 10;
 
 /**
- * The order to visit places in on a day out from the base, so the loop out and back is as short as
- * possible. Exact for up to 10 places; for more, nearest-first improved by untangling crossed legs.
- * Of the two directions round the same loop, it starts with the nearer end.
+ * The order to visit places in so the drive is as short as possible: starting from `from` (where
+ * the day starts; anywhere when null), through every place, and heading on towards `to` (where the
+ * trip goes next; nowhere in particular when null). Exact for up to 10 places; for more,
+ * nearest-first improved by untangling crossed legs.
  */
-export function visitOrder<T extends Point>(base: Point, stops: T[]): T[] {
+export function visitOrder<T extends Point>(stops: T[], from: Point | null, to: Point | null): T[] {
   if (stops.length < 2) return [...stops];
-  const order = stops.length <= EXACT_UP_TO ? shortestLoop(base, stops) : untangle(base, nearestFirst(base, stops));
-  return straightKm(base, order[0]) <= straightKm(base, order[order.length - 1]) ? order : order.reverse();
+  return stops.length <= EXACT_UP_TO ? shortestPath(stops, from, to) : untangle(nearestFirst(stops, from, to), from, to);
 }
 
-/** Held-Karp: the exact shortest loop base → every stop → base. Fine for a handful of stops. */
-function shortestLoop<T extends Point>(base: Point, stops: T[]): T[] {
+/** Held-Karp: the exact shortest path from `from` through every stop, plus the way on to `to`. */
+function shortestPath<T extends Point>(stops: T[], from: Point | null, to: Point | null): T[] {
   const n = stops.length;
   const legs = stops.map((a) => stops.map((b) => straightKm(a, b)));
-  const fromBase = stops.map((s) => straightKm(base, s));
   const full = (1 << n) - 1;
   const cost = Array.from({ length: 1 << n }, () => new Array<number>(n).fill(Infinity));
   const prev = Array.from({ length: 1 << n }, () => new Array<number>(n).fill(-1));
-  for (let j = 0; j < n; j++) cost[1 << j][j] = fromBase[j];
+  for (let j = 0; j < n; j++) cost[1 << j][j] = gap(from, stops[j]);
   for (let mask = 1; mask <= full; mask++) {
     for (let j = 0; j < n; j++) {
       if (!(mask & (1 << j)) || cost[mask][j] === Infinity) continue;
@@ -115,7 +55,7 @@ function shortestLoop<T extends Point>(base: Point, stops: T[]): T[] {
   }
   let last = 0;
   for (let j = 1; j < n; j++) {
-    if (cost[full][j] + fromBase[j] < cost[full][last] + fromBase[last]) last = j;
+    if (cost[full][j] + gap(stops[j], to) < cost[full][last] + gap(stops[last], to) - 1e-9) last = j;
   }
   const order: T[] = [];
   for (let mask = full, j = last; j >= 0; ) {
@@ -127,15 +67,21 @@ function shortestLoop<T extends Point>(base: Point, stops: T[]): T[] {
   return order;
 }
 
-/** Always the nearest place not yet visited. */
-function nearestFirst<T extends Point>(base: Point, stops: T[]): T[] {
+/** Always the nearest place not yet visited, starting from `from` (or the place farthest from `to`). */
+function nearestFirst<T extends Point>(stops: T[], from: Point | null, to: Point | null): T[] {
   const left = [...stops];
   const order: T[] = [];
-  let here: Point = base;
+  let here: Point | null = from;
+  if (!here) {
+    let first = 0;
+    if (to) left.forEach((p, i) => (straightKm(to, p) > straightKm(to, left[first]) ? (first = i) : null));
+    here = left[first];
+    order.push(left.splice(first, 1)[0]);
+  }
   while (left.length) {
     let best = 0;
     left.forEach((p, i) => {
-      if (straightKm(here, p) < straightKm(here, left[best])) best = i;
+      if (straightKm(here!, p) < straightKm(here!, left[best])) best = i;
     });
     here = left[best];
     order.push(left.splice(best, 1)[0]);
@@ -143,16 +89,15 @@ function nearestFirst<T extends Point>(base: Point, stops: T[]): T[] {
   return order;
 }
 
-/** 2-opt: reverse any stretch of the loop that makes two legs cross, until none is left. */
-function untangle<T extends Point>(base: Point, order: T[]): T[] {
-  const route: Point[] = [base, ...order, base];
-  const d = (a: Point, b: Point) => straightKm(a, b);
+/** 2-opt: reverse any stretch of the path that makes two legs cross, until none is left. */
+function untangle<T extends Point>(order: T[], from: Point | null, to: Point | null): T[] {
+  const route: (Point | null)[] = [from, ...order, to];
   for (let better = true, rounds = 0; better && rounds < 50; rounds++) {
     better = false;
     for (let i = 1; i < route.length - 2; i++) {
       for (let k = i + 1; k < route.length - 1; k++) {
-        const now = d(route[i - 1], route[i]) + d(route[k], route[k + 1]);
-        const swapped = d(route[i - 1], route[k]) + d(route[i], route[k + 1]);
+        const now = gap(route[i - 1], route[i]) + gap(route[k], route[k + 1]);
+        const swapped = gap(route[i - 1], route[k]) + gap(route[i], route[k + 1]);
         if (swapped < now - 1e-9) {
           route.splice(i, k - i + 1, ...route.slice(i, k + 1).reverse());
           better = true;
@@ -166,19 +111,19 @@ function untangle<T extends Point>(base: Point, order: T[]): T[] {
 /**
  * A day's places in the order they'll be visited. If anyone has set an order for the day (some
  * place has a stop number) that order is kept, and a place moved onto the day since slots in where
- * it adds the least driving; otherwise the shortest loop is used.
+ * it adds the least driving; otherwise the shortest path from `from` towards `to` is used.
  */
-export function dayRoute<T extends Point & { stopNo: number | null }>(base: Point, stops: T[]): { stops: T[]; manual: boolean } {
+export function dayRoute<T extends Ordered>(stops: T[], from: Point | null, to: Point | null): { stops: T[]; manual: boolean } {
   const fixed = stops.filter((s) => s.stopNo !== null).sort((a, b) => a.stopNo! - b.stopNo!);
-  if (!fixed.length) return { stops: visitOrder(base, stops), manual: false };
+  if (!fixed.length) return { stops: visitOrder(stops, from, to), manual: false };
   const route = [...fixed];
   for (const s of stops.filter((x) => x.stopNo === null)) {
     let at = 0;
     let least = Infinity;
     for (let i = 0; i <= route.length; i++) {
-      const prev = i ? route[i - 1] : base;
-      const next = i < route.length ? route[i] : base;
-      const extra = straightKm(prev, s) + straightKm(s, next) - straightKm(prev, next);
+      const prev = i ? route[i - 1] : from;
+      const next = i < route.length ? route[i] : to;
+      const extra = gap(prev, s) + gap(s, next) - gap(prev, next);
       if (extra < least) {
         least = extra;
         at = i;
@@ -189,21 +134,87 @@ export function dayRoute<T extends Point & { stopNo: number | null }>(base: Poin
   return { stops: route, manual: true };
 }
 
+/** Road km from `from` (if the day starts somewhere) through each place in order. */
+export function pathKm(from: Point | null, ordered: Point[]): number {
+  let km = 0;
+  let here = from;
+  for (const p of ordered) {
+    if (here) km += roadKm(here, p);
+    here = p;
+  }
+  return km;
+}
+
+/**
+ * Chains the days into one journey: each day starts at the last place of the most recent day with
+ * places, and heads towards the middle of the next day's places.
+ */
+function chainDays<T extends Ordered>(byDay: T[][]) {
+  let from: T | null = null;
+  return byDay.map((onDay, i) => {
+    const next = byDay.slice(i + 1).find((d) => d.length);
+    const to = next ? middleOf(next) : null;
+    const start = from;
+    const route = dayRoute(onDay, start, to);
+    const km = pathKm(start, route.stops);
+    // What a hand-set order costs, counting the way on to the next day too.
+    let saveKm = 0;
+    if (route.manual) {
+      const best = visitOrder(route.stops, start, to);
+      const onward = (order: T[]) => (to ? roadKm(order[order.length - 1], to) : 0);
+      saveKm = Math.max(0, km + onward(route.stops) - pathKm(start, best) - onward(best));
+    }
+    if (route.stops.length) from = route.stops[route.stops.length - 1];
+    return { stops: route.stops, manual: route.manual, km, saveKm, from: start };
+  });
+}
+
+/**
+ * Splits places into days for the whole trip: one shortest path through all of them, cut into a
+ * run per day so the driving is spread evenly, with no day holding more than its fair share. The
+ * first and last days count heavier, so they come out lighter: they usually go on travelling. The
+ * path starts at the end nearer `startNear` (where the group arrives). Returns each place's day.
+ */
+export function autoPlan(stops: Stop[], days: number, startNear: Point | null): Map<string, number> {
+  const plan = new Map<string, number>();
+  if (!stops.length || days < 1) return plan;
+
+  let path = visitOrder(stops, null, null);
+  if (startNear && straightKm(startNear, path[path.length - 1]) < straightKm(startNear, path[0])) path = path.reverse();
+
+  const n = path.length;
+  const groups = Math.min(days, n);
+  const most = Math.ceil(n / groups);
+  // Driving on a day covering path[i..j): from the last place of the day before, through to path[j-1].
+  const dayKm = (i: number, j: number) => pathKm(i ? path[i - 1] : null, path.slice(i, j));
+  const weight = (g: number) => (groups >= 3 && (g === 1 || g === groups) ? 2 : 1);
+  const best = Array.from({ length: groups + 1 }, () => new Array<number>(n + 1).fill(Infinity));
+  const cutAt = Array.from({ length: groups + 1 }, () => new Array<number>(n + 1).fill(-1));
+  best[0][0] = 0;
+  for (let g = 1; g <= groups; g++) {
+    for (let j = 1; j <= n; j++) {
+      for (let i = Math.max(0, j - most); i < j; i++) {
+        if (best[g - 1][i] === Infinity) continue;
+        const km = dayKm(i, j);
+        const cost = best[g - 1][i] + weight(g) * km * km;
+        if (cost < best[g][j]) {
+          best[g][j] = cost;
+          cutAt[g][j] = i;
+        }
+      }
+    }
+  }
+  for (let g = groups, j = n; g > 0; g--) {
+    const i = cutAt[g][j];
+    path.slice(i, j).forEach((s) => plan.set(s.id, g));
+    j = i;
+  }
+  return plan;
+}
+
 /** Line colours for each day on the map, picked to stand apart from the yellow pins and each other. */
 export const DAY_COLOURS = ["#ff7b5c", "#4fd1c5", "#c792ea", "#f78fb3", "#9ccc65", "#82b1ff"];
 export const dayColour = (day: number) => DAY_COLOURS[(day - 1) % DAY_COLOURS.length];
-
-/** Road km for a day out: base, each place in order, and back to base. */
-export function loopKm(base: Point, ordered: Point[]): number {
-  if (!ordered.length) return 0;
-  let km = 0;
-  let here = base;
-  for (const p of ordered) {
-    km += roadKm(here, p);
-    here = p;
-  }
-  return km + roadKm(here, base);
-}
 
 /** Days assumed when the trip has no dates yet. */
 export const DEFAULT_DAYS = 3;
@@ -212,22 +223,17 @@ type Planned = { tp: TripPlace };
 
 /**
  * The plan as everyone sees it, in the Plan tab and on the map: one entry per trip day with its
- * places in visiting order, plus the places not on any day yet.
+ * places in visiting order and the place it starts from, plus the places not on any day yet.
  */
-export function planDays<S extends Planned>(base: Point, shortlist: S[], datedDays: number | null) {
+export function planDays<S extends Planned>(shortlist: S[], datedDays: number | null) {
   const highestDay = Math.max(0, ...shortlist.map(({ tp }) => tp.day_no ?? 0));
   const dayCount = Math.min(30, datedDays ?? Math.max(DEFAULT_DAYS, highestDay));
-  const days = Array.from({ length: dayCount }, (_, i) => {
-    const day = i + 1;
-    const onDay = shortlist
-      .filter(({ tp }) => tp.day_no === day)
-      .map((s) => ({ ...s, lat: s.tp.place.lat, lng: s.tp.place.lng, stopNo: s.tp.stop_no }));
-    const route = dayRoute(base, onDay);
-    const km = loopKm(base, route.stops);
-    // How short the loop could be, so a hand-set order can say what it costs.
-    const bestKm = route.manual ? loopKm(base, visitOrder(base, route.stops)) : km;
-    return { day, stops: route.stops, manual: route.manual, km, bestKm, colour: dayColour(day) };
-  });
+  const byDay = Array.from({ length: dayCount }, (_, i) =>
+    shortlist
+      .filter(({ tp }) => tp.day_no === i + 1)
+      .map((s) => ({ ...s, lat: s.tp.place.lat, lng: s.tp.place.lng, stopNo: s.tp.stop_no })),
+  );
+  const days = chainDays(byDay).map((d, i) => ({ day: i + 1, ...d, colour: dayColour(i + 1) }));
   const unplanned = shortlist.filter(({ tp }) => !tp.day_no || tp.day_no > dayCount);
   return { dayCount, days, unplanned };
 }
@@ -235,27 +241,36 @@ export function planDays<S extends Planned>(base: Point, shortlist: S[], datedDa
 export type DayPlan<S extends Planned = Planned> = ReturnType<typeof planDays<S>>;
 
 /**
- * Puts places that aren't on a day yet onto the day where each adds the least driving, leaving the
- * places already on days where they are. While some day has room, no day takes more than its fair
- * share. Farthest places go first so they anchor their days. When days are equally good, a middle
- * day wins over the first and last, which usually go on travelling.
+ * Puts places that aren't on a day yet onto the day where each adds the least driving to the whole
+ * journey, leaving the places already on days where they are. While some day has room, no day
+ * takes more than its fair share. Far-flung places go first so they anchor their days. When days
+ * are equally good, a middle day wins over the first and last, which usually go on travelling.
  */
-export function fitIntoDays(base: Point, placed: (Stop & { day: number })[], loose: Stop[], dayCount: number): Map<string, number> {
+export function fitIntoDays(
+  placed: (Stop & { day: number; stopNo: number | null })[],
+  loose: Stop[],
+  dayCount: number,
+): Map<string, number> {
   const fit = new Map<string, number>();
   if (!loose.length || dayCount < 1) return fit;
-  const byDay: Stop[][] = Array.from({ length: dayCount }, (_, i) => placed.filter((p) => p.day === i + 1));
+  const byDay: (Stop & { stopNo: number | null })[][] = Array.from({ length: dayCount }, (_, i) =>
+    placed.filter((p) => p.day === i + 1),
+  );
   const fair = Math.ceil((placed.length + loose.length) / dayCount);
-  const km = (stops: Stop[]) => loopKm(base, visitOrder(base, stops));
+  const journeyKm = (days: Ordered[][]) => chainDays(days).reduce((s, d) => s + d.km, 0);
   const edge = (i: number) => (dayCount >= 3 && (i === 0 || i === dayCount - 1) ? 1 : 0);
+  const middle = middleOf([...placed, ...loose]);
 
-  for (const s of [...loose].sort((a, b) => straightKm(base, b) - straightKm(base, a))) {
+  for (const s of [...loose].sort((a, b) => straightKm(middle, b) - straightKm(middle, a))) {
+    const added = { ...s, stopNo: null };
+    const now = journeyKm(byDay);
     const open = byDay.map((_, i) => i).filter((i) => byDay[i].length < fair);
     const choices = (open.length ? open : byDay.map((_, i) => i)).map((i) => ({
       i,
-      extra: km([...byDay[i], s]) - km(byDay[i]),
+      extra: journeyKm(byDay.map((d, k) => (k === i ? [...d, added] : d))) - now,
     }));
     choices.sort((a, b) => a.extra - b.extra || byDay[a.i].length - byDay[b.i].length || edge(a.i) - edge(b.i) || a.i - b.i);
-    byDay[choices[0].i].push(s);
+    byDay[choices[0].i].push(added);
     fit.set(s.id, choices[0].i + 1);
   }
   return fit;

@@ -203,11 +203,13 @@ export function TripRoom({ id }: { id: string }) {
   async function fitLoose(list: TripPlace[], only?: string[]) {
     if (!trip || trip.status === "locked") return;
     const onTrip = list.filter((tp) => tp.status !== "dropped");
-    const { dayCount } = planDays(trip.main, onTrip.map((tp) => ({ tp })), tripDays(trip.start_date, trip.end_date));
+    const { dayCount } = planDays(onTrip.map((tp) => ({ tp })), tripDays(trip.start_date, trip.end_date));
     const spot = (tp: TripPlace) => ({ id: tp.id, lat: tp.place.lat, lng: tp.place.lng });
-    const placed = onTrip.filter((tp) => tp.day_no && tp.day_no <= dayCount).map((tp) => ({ ...spot(tp), day: tp.day_no! }));
+    const placed = onTrip
+      .filter((tp) => tp.day_no && tp.day_no <= dayCount)
+      .map((tp) => ({ ...spot(tp), day: tp.day_no!, stopNo: tp.stop_no }));
     const loose = onTrip.filter((tp) => (!tp.day_no || tp.day_no > dayCount) && (!only || only.includes(tp.id))).map(spot);
-    const fit = placed.length || only ? fitIntoDays(trip.main, placed, loose, dayCount) : autoPlan(trip.main, loose, dayCount);
+    const fit = placed.length || only ? fitIntoDays(placed, loose, dayCount) : autoPlan(loose, dayCount, trip.main);
     const ids = [...fit.keys()];
     if (ids.length) await setDays(ids, ids.map((placeId) => fit.get(placeId)!));
   }
@@ -354,7 +356,6 @@ export function TripRoom({ id }: { id: string }) {
   // places in visiting order, then Day 2's, and so on, then places not on a day. So each day's
   // numbers count up along its route, and the map, Places and Plan tabs all agree.
   const byPlan = planDays(
-    trip.main,
     tripPlaces.filter((tp) => tp.status !== "dropped").map((tp) => ({ tp })),
     days,
   );
@@ -364,7 +365,7 @@ export function TripRoom({ id }: { id: string }) {
   const withNumber = <S extends { tp: TripPlace }>(s: S) => ({ ...s, n: numberOf.get(s.tp.id)! });
   const plan = {
     ...byPlan,
-    days: byPlan.days.map((d) => ({ ...d, stops: d.stops.map(withNumber) })),
+    days: byPlan.days.map((d) => ({ ...d, stops: d.stops.map(withNumber), from: d.from && withNumber(d.from) })),
     unplanned: byPlan.unplanned.map(withNumber),
   };
   const shortlist = [...plan.days.flatMap((d) => d.stops), ...plan.unplanned].map(({ tp, n }) => ({ tp, n }));
@@ -372,8 +373,8 @@ export function TripRoom({ id }: { id: string }) {
     ...shortlist,
     ...tripPlaces.filter((tp) => tp.status === "dropped").map((tp, i) => ({ tp, n: shortlist.length + i + 1 })),
   ];
-  // Each planned day as a loop out from the main destination and back, for the map. Hidden while
-  // Hidden gems has the map.
+  // Each planned day as a line from where it starts (the last place of the day before) through its
+  // places in order, for the map. Hidden while Hidden gems has the map.
   const routes: MapRoute[] = gemArea
     ? []
     : plan.days
@@ -381,8 +382,8 @@ export function TripRoom({ id }: { id: string }) {
         .map((d) => ({
           day: d.day,
           colour: d.colour,
-          stops: d.stops.map(({ tp }) => [tp.place.lat, tp.place.lng] as [number, number]),
-          label: `Day ${d.day}: ${d.stops.map(({ tp }) => tp.place.name).join(" → ")} · about ${d.km} km round trip`,
+          stops: [...(d.from ? [d.from] : []), ...d.stops].map(({ tp }) => [tp.place.lat, tp.place.lng] as [number, number]),
+          label: `Day ${d.day}: ${[...(d.from ? [d.from] : []), ...d.stops].map(({ tp }) => tp.place.name).join(" → ")}${d.km ? ` · about ${d.km} km` : ""}`,
         }));
   const shownDay = routes.some((r) => r.day === focusDay) ? focusDay : null;
   const roster = members.map((m) => people[m.user_id]).filter(Boolean);
@@ -494,7 +495,7 @@ export function TripRoom({ id }: { id: string }) {
           <p>
             Tap anywhere on the map to add that spot. Numbers match the Places list.
             {routes.length
-              ? " Lines show each day's route from " + trip.main.name + " and back; the dashed part is the way back."
+              ? " Lines follow your places in order, one colour per day. Each day starts where the day before ended."
               : !gemArea && shortlist.length
                 ? " Put places on days in the Plan tab to see each day's route here."
                 : null}
@@ -502,6 +503,7 @@ export function TripRoom({ id }: { id: string }) {
           <div className="mapbox">
             <TripMap
               home={trip.main}
+              showHome={shortlist.length === 0}
               gems={shownGems.map((g) => ({ ...g, added: gemOnList(g) }))}
               area={gemArea}
               lookup={lookupSpot}
@@ -525,10 +527,12 @@ export function TripRoom({ id }: { id: string }) {
               <i style={{ background: "var(--acc)" }} />
               Place
             </span>
-            <span>
-              <i style={{ background: "var(--ink)" }} />
-              {trip.main.name}
-            </span>
+            {shortlist.length === 0 ? (
+              <span>
+                <i style={{ background: "var(--ink)" }} />
+                {trip.main.name}
+              </span>
+            ) : null}
             {gemArea ? (
               <span>
                 <i style={{ background: "var(--gem)" }} />

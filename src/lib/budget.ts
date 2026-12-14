@@ -115,8 +115,8 @@ export function estimate(input: BudgetInput): { total: Range; parts: BudgetPart[
       label: "Getting around",
       range: mul(localPerKm({ ...input, people }), input.localKm),
       note: input.localKm
-        ? `About ${input.localKm} km of day trips by ${input.travelMode === "car" ? "your car (fuel)" : "shared cab"}`
-        : "No day trips planned yet",
+        ? `About ${input.localKm} km between places by ${input.travelMode === "car" ? "your car (fuel)" : "shared cab"}`
+        : "No driving planned yet",
     },
     {
       key: "entry",
