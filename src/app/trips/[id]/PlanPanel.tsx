@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { estimate, placeCost, roundRupees, TIERS, TRAVEL, type Range } from "@/lib/budget";
-import { autoPlan, loopKm, visitOrder } from "@/lib/dayplan";
+import { autoPlan, type DayPlan } from "@/lib/dayplan";
 import { dateRange, inr, tripDayDate, tripDays } from "@/lib/format";
 import { driveTime, roadKm } from "@/lib/geo";
 import { api } from "@/lib/places";
@@ -23,14 +23,17 @@ type Props = {
   hilly: boolean;
   memberCount: number;
   /** Shortlisted places with their numbers from the Places list. */
-  shortlist: { tp: TripPlace; n: number }[];
+  shortlist: Numbered[];
+  /** The shortlist laid out by day, in visiting order (shared with the map). */
+  plan: DayPlan<Numbered>;
   onSetDays: (ids: string[], days: (number | null)[]) => Promise<void>;
+  /** Fixes a day's order, first to last, or with null puts the day back in auto order. */
+  onSetOrder: (day: number, ids: string[] | null) => Promise<void>;
   onSaveBudget: (next: BudgetSettings) => Promise<void>;
   onLock: (locked: boolean) => Promise<void>;
 };
 
-/** Days assumed when the trip has no dates yet. */
-const DEFAULT_DAYS = 3;
+type Numbered = { tp: TripPlace; n: number };
 
 // The starting city is looked up once per name and shared by every trip that uses it.
 const cityLookups = new Map<string, Promise<FoundPlace | null>>();
@@ -56,7 +59,7 @@ const lowerFirst = (s: string) => (/^[A-Z]{2}/.test(s) ? s : s.charAt(0).toLower
 const money = (r: Range) => (roundRupees(r[0]) === roundRupees(r[1]) ? inr(roundRupees(r[0])) : `${inr(roundRupees(r[0]))} to ${inr(roundRupees(r[1]))}`);
 
 export function PlanPanel(props: Props) {
-  const { trip, isAdmin, locked, hilly, memberCount, shortlist, onSetDays, onSaveBudget, onLock } = props;
+  const { trip, isAdmin, locked, hilly, memberCount, shortlist, plan, onSetDays, onSetOrder, onSaveBudget, onLock } = props;
   const main = trip.main;
   const settings: BudgetSettings = {
     tier: trip.budget_tier,
@@ -90,18 +93,7 @@ export function PlanPanel(props: Props) {
 
   // Days and what's on them.
   const datedDays = tripDays(trip.start_date, trip.end_date);
-  const highestDay = Math.max(0, ...shortlist.map(({ tp }) => tp.day_no ?? 0));
-  const dayCount = Math.min(30, datedDays ?? Math.max(DEFAULT_DAYS, highestDay));
-  const onDay = (d: number) =>
-    visitOrder(
-      main,
-      shortlist.filter(({ tp }) => tp.day_no === d).map((s) => ({ ...s, lat: s.tp.place.lat, lng: s.tp.place.lng })),
-    );
-  const days = Array.from({ length: dayCount }, (_, i) => {
-    const stops = onDay(i + 1);
-    return { day: i + 1, stops, km: loopKm(main, stops) };
-  });
-  const unplanned = shortlist.filter(({ tp }) => !tp.day_no || tp.day_no > dayCount);
+  const { dayCount, days, unplanned } = plan;
 
   // Budget.
   const localKm = days.reduce((s, d) => s + d.km, 0) + unplanned.reduce((s, { tp }) => s + roadKm(main, tp.place) * 2, 0);
@@ -345,20 +337,54 @@ export function PlanPanel(props: Props) {
           <div className="empty">Nothing on the shortlist yet. Vote places up in the Places tab, then plan the days here.</div>
         ) : (
           <>
-            {days.map(({ day, stops, km }) => (
-              <div key={day} className="plan-day">
-                <h3>
-                  Day {day}
-                  {trip.start_date ? <span className="sub"> · {tripDayDate(trip.start_date, day)}</span> : null}
-                </h3>
-                <p className="sub">
-                  {stops.length ? `About ${km} km round trip, ${driveTime(km, hilly)} on the road` : `In and around ${main.name}, or a free day`}
-                </p>
-                {stops.map(({ tp, n }) => (
-                  <StopRow key={tp.id} tp={tp} n={n} dayCount={dayCount} disabled={frozen} onMove={(d) => run(() => onSetDays([tp.id], [d]))} />
-                ))}
-              </div>
-            ))}
+            {days.map(({ day, stops, km, bestKm, manual, colour }) => {
+              const ids = stops.map(({ tp }) => tp.id);
+              const swap = (i: number, j: number) => {
+                const next = [...ids];
+                [next[i], next[j]] = [next[j], next[i]];
+                run(() => onSetOrder(day, next));
+              };
+              return (
+                <div key={day} className="plan-day" style={{ borderLeftColor: stops.length ? colour : undefined }}>
+                  <div className="plan-day-head">
+                    <h3>
+                      Day {day}
+                      {trip.start_date ? <span className="sub"> · {tripDayDate(trip.start_date, day)}</span> : null}
+                    </h3>
+                    {stops.length > 1 ? (
+                      <label className="switch">
+                        <input
+                          type="checkbox"
+                          role="switch"
+                          checked={!manual}
+                          disabled={frozen}
+                          onChange={(e) => run(() => onSetOrder(day, e.target.checked ? null : ids))}
+                        />
+                        Auto order
+                      </label>
+                    ) : null}
+                  </div>
+                  <p className="sub">
+                    {stops.length
+                      ? `About ${km} km round trip, ${driveTime(km, hilly)} on the road`
+                      : `In and around ${main.name}, or a free day`}
+                    {manual && km - bestKm >= 2 ? ` · Auto order would save about ${km - bestKm} km` : null}
+                  </p>
+                  {stops.map(({ tp, n }, i) => (
+                    <StopRow
+                      key={tp.id}
+                      tp={tp}
+                      n={n}
+                      dayCount={dayCount}
+                      disabled={frozen}
+                      onMove={(d) => run(() => onSetDays([tp.id], [d]))}
+                      onEarlier={stops.length > 1 ? (i > 0 ? () => swap(i, i - 1) : null) : undefined}
+                      onLater={stops.length > 1 ? (i < stops.length - 1 ? () => swap(i, i + 1) : null) : undefined}
+                    />
+                  ))}
+                </div>
+              );
+            })}
             {unplanned.length ? (
               <div className="plan-day unplanned">
                 <h3>Not on a day yet</h3>
@@ -390,27 +416,46 @@ export function PlanPanel(props: Props) {
   );
 }
 
+/**
+ * One place on a day: its number from the Places list, buttons to visit it earlier or later (left
+ * out where order doesn't matter; null when it's already first or last), and which day it's on.
+ */
 function StopRow({
   tp,
   n,
   dayCount,
   disabled,
   onMove,
+  onEarlier,
+  onLater,
 }: {
   tp: TripPlace;
   n: number;
   dayCount: number;
   disabled: boolean;
   onMove: (day: number | null) => void;
+  onEarlier?: (() => void) | null;
+  onLater?: (() => void) | null;
 }) {
   const day = tp.day_no && tp.day_no <= dayCount ? tp.day_no : null;
+  const ordered = onEarlier !== undefined;
   return (
-    <div className="plan-stop">
+    <div className={ordered ? "plan-stop ordered" : "plan-stop"}>
       <span className="num">{n}</span>
       <div>
         <strong>{tp.place.name}</strong>
         <div className="sub">{tp.place.type}</div>
       </div>
+      {ordered ? (
+        <div className="plan-order">
+          <button type="button" aria-label={`Visit ${tp.place.name} earlier`} disabled={disabled || !onEarlier} onClick={onEarlier ?? undefined}>
+            ↑
+          </button>
+          <button type="button" aria-label={`Visit ${tp.place.name} later`} disabled={disabled || !onLater} onClick={onLater ?? undefined}>
+            ↓
+          </button>
+        </div>
+      ) : null}
       <select
         aria-label={`Day for ${tp.place.name}`}
         value={day ?? ""}

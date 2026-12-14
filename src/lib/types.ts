@@ -79,6 +79,8 @@ export type TripPlace = {
   source_url: string | null;
   note: string | null;
   day_no: number | null;
+  /** Position on its day when someone has set the order; null while the day is in auto order. */
+  stop_no: number | null;
   status: "suggested" | "shortlisted" | "dropped";
   created_at: string;
   place: Place;

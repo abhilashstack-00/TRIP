@@ -2,7 +2,7 @@
 
 import L from "leaflet";
 import { useEffect, useState } from "react";
-import { Circle, MapContainer, Marker, Popup, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
+import { Circle, MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
 import { roadKm } from "@/lib/geo";
 import { errorText } from "@/lib/supabase";
 import type { FoundPlace, Gem } from "@/lib/types";
@@ -12,6 +12,8 @@ export type MapGem = Gem & { added: boolean };
 /** The circle Hidden gems is searching, shown while that tab is open. */
 export type GemArea = { name: string; lat: number; lng: number; radiusKm: number };
 export type Spot = { name: string; lat: number; lng: number };
+/** One day out: from the main destination through its places in order, and back. */
+export type MapRoute = { day: number; colour: string; stops: [number, number][]; label: string };
 type Home = { name: string; lat: number; lng: number };
 
 type Props = {
@@ -24,6 +26,9 @@ type Props = {
   onAddSpot: (found: FoundPlace) => Promise<void>;
   onAddGem: (gem: Gem) => Promise<void>;
   onGemsNear: (spot: Spot) => void;
+  routes: MapRoute[];
+  /** A day picked in the legend: its route is drawn on its own and the map zooms to it. */
+  focusDay: number | null;
 };
 
 const homeIcon = L.divIcon({ className: "kk-pin", html: '<div class="pin home"></div>', iconSize: [16, 16], iconAnchor: [8, 8] });
@@ -38,13 +43,21 @@ function pinIcon(n: number, on: boolean) {
   });
 }
 
-function FitView({ home, pins, area }: { home: Home; pins: MapPin[]; area: GemArea | null }) {
+function FitView({ home, pins, area, focus }: { home: Home; pins: MapPin[]; area: GemArea | null; focus: MapRoute | null }) {
   const map = useMap();
-  // Refit only when the set of pins or the gems circle changes, not on every vote.
-  const key = area ? `area:${area.lat},${area.lng},${area.radiusKm}` : `pins:${pins.map((p) => p.id).join(",")}`;
+  // Refit only when the set of pins, the gems circle or the picked day changes, not on every vote.
+  const key = area
+    ? `area:${area.lat},${area.lng},${area.radiusKm}`
+    : focus
+      ? `day:${focus.day}:${focus.stops.join(";")}`
+      : `pins:${pins.map((p) => p.id).join(",")}`;
   useEffect(() => {
     if (area) {
       map.fitBounds(L.latLng(area.lat, area.lng).toBounds(area.radiusKm * 2000), { padding: [12, 12] });
+      return;
+    }
+    if (focus) {
+      map.fitBounds(L.latLngBounds([[home.lat, home.lng], ...focus.stops]), { padding: [36, 36], maxZoom: 13 });
       return;
     }
     if (!pins.length) {
@@ -181,7 +194,29 @@ function GemMarker({ gem, home, onAddGem }: { gem: MapGem; home: Home; onAddGem:
  * Real map of the trip: the main destination, numbered pins that match the Places list, and, while
  * Hidden gems is open, blue dots for its suggestions. Tap anywhere to add that spot.
  */
-export default function TripMap({ home, pins, gems, area, lookup, onAddSpot, onAddGem, onGemsNear }: Props) {
+/**
+ * A day's loop drawn in its colour: solid out through the places in visiting order, dashed for the
+ * drive back, so the direction reads at a glance. Other days fade while one is picked.
+ */
+function RouteLine({ home, route, faded }: { home: Home; route: MapRoute; faded: boolean }) {
+  const start: [number, number] = [home.lat, home.lng];
+  const out = [start, ...route.stops];
+  const back = [route.stops[route.stops.length - 1], start];
+  const look = { color: route.colour, weight: faded ? 3 : 4, opacity: faded ? 0.2 : 0.9, lineCap: "round" as const };
+  return (
+    <>
+      <Polyline positions={out} pathOptions={look}>
+        <Tooltip sticky>{route.label}</Tooltip>
+      </Polyline>
+      <Polyline positions={back} pathOptions={{ ...look, dashArray: "4 8", opacity: faded ? 0.15 : 0.7 }}>
+        <Tooltip sticky>{route.label}</Tooltip>
+      </Polyline>
+    </>
+  );
+}
+
+export default function TripMap({ home, pins, gems, area, lookup, onAddSpot, onAddGem, onGemsNear, routes, focusDay }: Props) {
+  const focus = routes.find((r) => r.day === focusDay) ?? null;
   return (
     <MapContainer center={[home.lat, home.lng]} zoom={10} scrollWheelZoom={false} style={{ height: "100%", width: "100%" }}>
       {/* Standard OpenStreetMap tiles, darkened in CSS to suit the night theme. Fine for development;
@@ -195,6 +230,12 @@ export default function TripMap({ home, pins, gems, area, lookup, onAddSpot, onA
       {area ? (
         <Circle center={[area.lat, area.lng]} radius={area.radiusKm * 1000} pathOptions={{ className: "gem-area" }} interactive={false} />
       ) : null}
+      {/* The picked day last, so it draws on top. */}
+      {[...routes]
+        .sort((a, b) => Number(a.day === focusDay) - Number(b.day === focusDay))
+        .map((r) => (
+          <RouteLine key={r.day} home={home} route={r} faded={focusDay !== null && r.day !== focusDay} />
+        ))}
       {gems.map((g) => (
         <GemMarker key={g.id} gem={g} home={home} onAddGem={onAddGem} />
       ))}
@@ -218,7 +259,7 @@ export default function TripMap({ home, pins, gems, area, lookup, onAddSpot, onA
         </Marker>
       ))}
       <TapToAdd home={home} lookup={lookup} onAddSpot={onAddSpot} onGemsNear={onGemsNear} />
-      <FitView home={home} pins={pins} area={area} />
+      <FitView home={home} pins={pins} area={area} focus={focus} />
     </MapContainer>
   );
 }

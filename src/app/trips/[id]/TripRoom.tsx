@@ -7,11 +7,12 @@ import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { browser } from "react-dom";
 import { Flags } from "@/components/Flags";
 import { TopBar } from "@/components/TopBar";
-import type { GemArea, Spot } from "@/components/TripMap";
+import type { GemArea, MapRoute, Spot } from "@/components/TripMap";
 import { PLACE_COLUMNS } from "@/lib/columns";
 import { errorText, supabase } from "@/lib/supabase";
 import { useMe } from "@/lib/session";
 import { Waiting } from "@/components/Waiting";
+import { planDays } from "@/lib/dayplan";
 import { dateRange, inr, tripDays } from "@/lib/format";
 import { filterGems, useGems, type GemFilter } from "@/lib/gems";
 import { isHilly, straightKm } from "@/lib/geo";
@@ -44,6 +45,8 @@ export function TripRoom({ id }: { id: string }) {
   const [votes, setVotes] = useState<Vote[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [tab, setTab] = useState<"chat" | "places" | "gems" | "plan">("chat");
+  /** A day picked in the map legend, shown on its own. */
+  const [focusDay, setFocusDay] = useState<number | null>(null);
   const [gemCentre, setGemCentre] = useState<Spot | null>(null);
   const [gemRadius, setGemRadius] = useState(40);
   const [gemFilter, setGemFilter] = useState<GemFilter>({ group: "all", mode: "famous" });
@@ -273,8 +276,20 @@ export function TripRoom({ id }: { id: string }) {
   // Day plan, budget and lock. Errors are thrown for PlanPanel to show next to what failed.
   async function setDays(ids: string[], days: (number | null)[]) {
     const next = new Map(ids.map((placeId, i) => [placeId, days[i]]));
-    setTripPlaces((list) => list.map((tp) => (next.has(tp.id) ? { ...tp, day_no: next.get(tp.id) ?? null } : tp)));
+    setTripPlaces((list) =>
+      list.map((tp) => (next.has(tp.id) ? { ...tp, day_no: next.get(tp.id) ?? null, stop_no: null } : tp)),
+    );
     const { error } = await supabase().rpc("set_trip_place_days", { p_trip: id, p_ids: ids, p_days: days });
+    if (error) {
+      await loadPlaces();
+      throw new Error(errorText(error));
+    }
+  }
+
+  async function setOrder(day: number, ids: string[] | null) {
+    const at = new Map((ids ?? []).map((placeId, i) => [placeId, i + 1]));
+    setTripPlaces((list) => list.map((tp) => (tp.day_no === day ? { ...tp, stop_no: at.get(tp.id) ?? null } : tp)));
+    const { error } = await supabase().rpc("set_trip_day_order", { p_trip: id, p_day: day, p_ids: ids ?? [] });
     if (error) {
       await loadPlaces();
       throw new Error(errorText(error));
@@ -353,6 +368,21 @@ export function TripRoom({ id }: { id: string }) {
     .join(" · ");
 
   const numbered = tripPlaces.map((tp, i) => ({ tp, n: i + 1 }));
+  const shortlist = numbered.filter(({ tp }) => shortlisted(tp));
+  const plan = planDays(trip.main, shortlist, days);
+  // Each planned day as a loop out from the main destination and back, for the map. Hidden while
+  // Hidden gems has the map.
+  const routes: MapRoute[] = gemArea
+    ? []
+    : plan.days
+        .filter((d) => d.stops.length)
+        .map((d) => ({
+          day: d.day,
+          colour: d.colour,
+          stops: d.stops.map(({ tp }) => [tp.place.lat, tp.place.lng] as [number, number]),
+          label: `Day ${d.day}: ${d.stops.map(({ tp }) => tp.place.name).join(" → ")} · about ${d.km} km round trip`,
+        }));
+  const shownDay = routes.some((r) => r.day === focusDay) ? focusDay : null;
   const shortCount = tripPlaces.filter(shortlisted).length;
   const roster = members.map((m) => people[m.user_id]).filter(Boolean);
   const hilly = isHilly(trip.main);
@@ -434,8 +464,10 @@ export function TripRoom({ id }: { id: string }) {
               locked={locked}
               hilly={hilly}
               memberCount={members.length}
-              shortlist={numbered.filter(({ tp }) => shortlisted(tp))}
+              shortlist={shortlist}
+              plan={plan}
               onSetDays={setDays}
+              onSetOrder={setOrder}
               onSaveBudget={saveBudget}
               onLock={setLocked}
             />
@@ -463,7 +495,14 @@ export function TripRoom({ id }: { id: string }) {
 
         <aside className="mapcard">
           <h2>{gemArea ? `Hidden gems around ${gemArea.name}` : `Your places around ${trip.main.name}`}</h2>
-          <p>Tap anywhere on the map to add that spot. Numbers match the Places list.</p>
+          <p>
+            Tap anywhere on the map to add that spot. Numbers match the Places list.
+            {routes.length
+              ? " Lines show each day's route from " + trip.main.name + " and back; the dashed part is the way back."
+              : !gemArea && shortlist.length
+                ? " Put places on days in the Plan tab to see each day's route here."
+                : null}
+          </p>
           <div className="mapbox">
             <TripMap
               home={trip.main}
@@ -473,6 +512,8 @@ export function TripRoom({ id }: { id: string }) {
               onAddSpot={addSpot}
               onAddGem={addGem}
               onGemsNear={gemsNear}
+              routes={routes}
+              focusDay={shownDay}
               pins={numbered.map(({ tp, n }) => ({
                 id: tp.id,
                 n,
@@ -503,6 +544,26 @@ export function TripRoom({ id }: { id: string }) {
               </span>
             ) : null}
           </div>
+          {routes.length ? (
+            <div className="legend days" role="group" aria-label="Show one day's route">
+              {routes.map((r) => (
+                <button
+                  key={r.day}
+                  type="button"
+                  aria-pressed={shownDay === r.day}
+                  onClick={() => setFocusDay(shownDay === r.day ? null : r.day)}
+                >
+                  <i style={{ background: r.colour }} />
+                  Day {r.day}
+                </button>
+              ))}
+              {shownDay ? (
+                <button type="button" onClick={() => setFocusDay(null)}>
+                  All days
+                </button>
+              ) : null}
+            </div>
+          ) : null}
         </aside>
       </main>
     </>
