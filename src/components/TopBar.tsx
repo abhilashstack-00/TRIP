@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-/** The night-sky header used on every page. */
+/** The header with the KK Squad name used on every page. */
 export function TopBar({ title, meta, aside }: { title: ReactNode; meta?: ReactNode; aside?: ReactNode }) {
   return (
     <header className="top">

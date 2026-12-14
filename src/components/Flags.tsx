@@ -30,7 +30,7 @@ export function Flags({ people, label }: { people: Person[]; label?: string }) {
         return (
           <g key={p.id}>
             <g className="flag">
-              <path d={`M${x - half} ${y}h${flagW}v50l${-half} -8l${-half} 8z`} fill={flagColor(i)} />
+              <path d={`M${x - half} ${y}h${flagW}v50l${-half} -8l${-half} 8z`} fill={flagColor(i)} stroke="var(--line)" strokeWidth="1.5" />
               <text
                 x={x}
                 y={y + 30}
@@ -38,7 +38,7 @@ export function Flags({ people, label }: { people: Person[]; label?: string }) {
                 fontFamily="var(--font-unbounded)"
                 fontWeight="700"
                 fontSize="18"
-                fill="#13231f"
+                fill="var(--ink)"
               >
                 {(p.name[0] ?? "?").toUpperCase()}
               </text>

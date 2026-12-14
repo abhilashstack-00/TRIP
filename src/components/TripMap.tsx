@@ -285,7 +285,7 @@ export default function TripMap({ home, showHome, pins, gems, area, lookup, onAd
   const focus = routes.find((r) => r.day === focusDay) ?? null;
   return (
     <MapContainer center={[home.lat, home.lng]} zoom={10} scrollWheelZoom={false} style={{ height: "100%", width: "100%" }}>
-      {/* Standard OpenStreetMap tiles, darkened in CSS to suit the night theme. Fine for development;
+      {/* Standard OpenStreetMap tiles, warmed slightly in CSS to suit the cream theme. Fine for development;
           their usage policy rules out heavy traffic, so switch to a keyed provider (Ola Maps, Google,
           MapTiler) before launch. */}
       <TileLayer

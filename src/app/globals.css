@@ -1,36 +1,43 @@
 @import "tailwindcss";
 
-/* KK Squad, night theme
-   IDEA: a Himalayan night with a prayer-flag garland; each friend in the trip is one flag
-   COLOUR: pine night, prayer-flag yellow for actions and the shortlist, flag blue for hidden gems and links
+/* KK Squad, cream theme
+   IDEA: a morning page in milk cream with a prayer-flag garland; each friend in the trip is one flag
+   COLOUR: milk cream page, white cards, beige controls, aubergine ink, violet for actions and the
+           numbered places, flag blue for hidden gems and links, amber for warnings
    TYPE: Unbounded for the name and headings, Hind for reading */
 
 :root {
-  color-scheme: dark;
-  --bg: #13231f;
-  --soft: #1c302b;
-  --line: #2c443d;
-  --ink: #ecf1e6;
-  --mute: #a3b6ad;
-  --acc: #f4c430;
-  --accbg: #3a3418;
-  --on-acc: #1b1a0f;
-  --gem: #6aa6ee;
-  --gembg: #1d3047;
-  --bad: #f0735e;
-  --badbg: #3d2420;
-  --ok: #5cc489;
-  --map: #182a26;
-  --mine: #2d3a1c;
-  --f1: #5b9bea;
-  --f2: #e9ece4;
-  --f3: #e8604c;
-  --f4: #4fb37a;
-  --f5: #f4c430;
+  color-scheme: light;
+  /* Page, cards and the fill for buttons, inputs and chips */
+  --bg: #fbf8f1;
+  --card: #ffffff;
+  --soft: #f4eee3;
+  --line: #e6dccb;
+  --ink: #261c33;
+  --mute: #6b6276;
+  --acc: #6c2bd9;
+  --accbg: #efe7fc;
+  --on-acc: #ffffff;
+  --gem: #1f67c7;
+  --gembg: #dce8f8;
+  --bad: #c03a24;
+  --badbg: #fbe5df;
+  --ok: #23824c;
+  --warn: #a35400;
+  --map: #efe9dd;
+  --mine: #efe6fb;
+  --shadow: rgb(38 28 51 / 14%);
+  /* Prayer-flag colours: blue, white, red, green, yellow */
+  --f1: #3d7fd9;
+  --f2: #ffffff;
+  --f3: #e0533d;
+  --f4: #2f9c62;
+  --f5: #f2b90f;
 }
 
 @theme inline {
   --color-bg: var(--bg);
+  --color-card: var(--card);
   --color-soft: var(--soft);
   --color-line: var(--line);
   --color-ink: var(--ink);
@@ -97,7 +104,7 @@ a {
 /* Header with the prayer-flag garland */
 .top {
   padding: 22px max(4vw, 16px) 8px;
-  background: radial-gradient(120% 140% at 80% -20%, #22403a 0, var(--bg) 60%);
+  background: radial-gradient(120% 140% at 80% -20%, #eee3fb 0, var(--bg) 60%);
 }
 .top .row {
   max-width: 1240px;
@@ -194,7 +201,7 @@ a {
 .mapcard {
   position: sticky;
   top: 16px;
-  background: var(--map);
+  background: var(--card);
   border-radius: 18px;
   padding: 16px;
   border: 1px solid var(--line);
@@ -287,10 +294,10 @@ a {
   right: 0;
   top: calc(100% + 6px);
   z-index: 1100;
-  background: var(--soft);
+  background: var(--card);
   border: 1px solid var(--line);
   border-radius: 14px;
-  box-shadow: 0 8px 24px #000a;
+  box-shadow: 0 8px 24px var(--shadow);
   padding: 6px;
   max-height: 360px;
   overflow-y: auto;
@@ -539,7 +546,7 @@ a {
   border-radius: 14px;
 }
 .panel {
-  background: var(--soft);
+  background: var(--card);
   border: 1px solid var(--line);
   border-radius: 16px;
   padding: 18px;
@@ -571,9 +578,9 @@ a {
   place-items: center;
   font: 700 12px var(--font-unbounded), sans-serif;
   border: 2.5px solid var(--acc);
-  background: var(--bg);
+  background: var(--card);
   color: var(--acc);
-  box-shadow: 0 1px 4px #0008;
+  box-shadow: 0 1px 4px var(--shadow);
 }
 .pin.on {
   background: var(--acc);
@@ -603,12 +610,12 @@ a {
   background: var(--map);
   font-family: var(--font-hind), sans-serif;
 }
-/* Turn the light OpenStreetMap tiles into a pine-tinted night map. */
+/* OpenStreetMap's own light tiles, softened and warmed a little towards the cream page so the routes stand out. */
 .leaflet-tile-pane {
-  filter: invert(1) hue-rotate(180deg) saturate(0.45) brightness(0.85) contrast(0.9) sepia(0.25) hue-rotate(95deg);
+  filter: saturate(0.7) sepia(0.12) brightness(1.02);
 }
 .leaflet-tooltip {
-  background: var(--bg);
+  background: var(--card);
   color: var(--ink);
   border: 1px solid var(--line);
   font-size: 14px;
@@ -618,10 +625,10 @@ a {
 }
 .leaflet-popup-content-wrapper,
 .leaflet-popup-tip {
-  background: var(--bg);
+  background: var(--card);
   color: var(--ink);
   border: 1px solid var(--line);
-  box-shadow: 0 4px 16px #000a;
+  box-shadow: 0 4px 16px var(--shadow);
 }
 .leaflet-popup-content {
   margin: 12px 14px;
@@ -661,7 +668,7 @@ a {
   min-height: 40px;
 }
 .leaflet-control-attribution {
-  background: #13231fcc !important;
+  background: rgb(251 248 241 / 85%) !important;
   color: var(--mute) !important;
 }
 .leaflet-control-attribution a {
@@ -853,6 +860,7 @@ a {
   margin-bottom: 8px;
 }
 .plan-day {
+  background: var(--card);
   border: 1px solid var(--line);
   border-radius: 14px;
   padding: 12px 14px;
@@ -1112,7 +1120,7 @@ a {
 .plan-warn {
   margin: 2px 0 6px;
   font-size: 14px;
-  color: var(--acc);
+  color: var(--warn);
 }
 .plan-stop .plan-warn {
   margin: 2px 0 0;

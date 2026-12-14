@@ -213,7 +213,8 @@ export function autoPlan(stops: Stop[], days: number, startNear: Point | null): 
 }
 
 /** Line colours for each day on the map, picked to stand apart from the yellow pins and each other. */
-export const DAY_COLOURS = ["#ff7b5c", "#4fd1c5", "#c792ea", "#f78fb3", "#9ccc65", "#82b1ff"];
+// Deep enough to stand out on the light map and the cream page.
+export const DAY_COLOURS = ["#e4572e", "#0e8f82", "#c2367a", "#2f6fd6", "#4e8a17", "#b86e00"];
 export const dayColour = (day: number) => DAY_COLOURS[(day - 1) % DAY_COLOURS.length];
 
 /** Days assumed when the trip has no dates yet. */
