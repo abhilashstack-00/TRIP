@@ -6,6 +6,7 @@ import { browser } from "react-dom";
 import { PlaceSearch } from "@/components/PlaceSearch";
 import { errorText, supabase } from "@/lib/supabase";
 import { useMe } from "@/lib/session";
+import { Waiting } from "@/components/Waiting";
 import type { Place } from "@/lib/types";
 
 export function NewTripForm() {
@@ -27,7 +28,7 @@ export function NewTripForm() {
     if (signedOut) router.replace("/login?next=/trips/new");
   }, [signedOut, router]);
 
-  if (me.status !== "in" || signedOut) return <p className="hint">Loading…</p>;
+  if (me.status !== "in" || signedOut) return <Waiting problem={me.status === "error" ? me.message : null} />;
 
   const capNumber = Number(cap);
   const datesOk = !start || !end || end >= start;

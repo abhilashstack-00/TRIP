@@ -6,6 +6,7 @@ import { use, useEffect, useState } from "react";
 import { browser } from "react-dom";
 import { errorText, supabase } from "@/lib/supabase";
 import { useMe } from "@/lib/session";
+import { Waiting } from "@/components/Waiting";
 import { dateRange } from "@/lib/format";
 
 type Preview = {
@@ -64,7 +65,7 @@ export function JoinTrip({ code }: { code: string }) {
       </div>
     );
   }
-  if (me.status !== "in" || needsLogin || preview === undefined) return <p className="hint">Loading…</p>;
+  if (me.status !== "in" || needsLogin || preview === undefined) return <Waiting problem={me.status === "error" ? me.message : null} />;
 
   if (preview === null) {
     return (

@@ -6,6 +6,7 @@ import { use, useEffect, useState } from "react";
 import { browser } from "react-dom";
 import { errorText, supabase } from "@/lib/supabase";
 import { useMe } from "@/lib/session";
+import { Waiting } from "@/components/Waiting";
 import { dateRange } from "@/lib/format";
 
 type TripRow = {
@@ -44,7 +45,7 @@ export function HomeContent() {
       });
   }, [userId]);
 
-  if (me.status === "loading") return <p className="hint">Loading…</p>;
+  if (me.status === "loading" || me.status === "error") return <Waiting problem={me.status === "error" ? me.message : null} />;
 
   if (me.status === "out") {
     return (

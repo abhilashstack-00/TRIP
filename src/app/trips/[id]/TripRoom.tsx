@@ -11,6 +11,7 @@ import type { GemArea, Spot } from "@/components/TripMap";
 import { PLACE_COLUMNS } from "@/lib/columns";
 import { errorText, supabase } from "@/lib/supabase";
 import { useMe } from "@/lib/session";
+import { Waiting } from "@/components/Waiting";
 import { dateRange, inr, tripDays } from "@/lib/format";
 import { filterGems, useGems, type GemFilter } from "@/lib/gems";
 import { isHilly, straightKm } from "@/lib/geo";
@@ -261,7 +262,7 @@ export function TripRoom({ id }: { id: string }) {
             {error}
           </div>
         ) : (
-          <p className="hint">Opening the trip room…</p>
+          <Waiting label="Opening the trip room…" problem={me.status === "error" ? me.message : null} />
         )}
       </main>
     );

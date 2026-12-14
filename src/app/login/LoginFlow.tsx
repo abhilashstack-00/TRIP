@@ -5,6 +5,7 @@ import { use, useEffect, useState, type FormEvent } from "react";
 import { browser } from "react-dom";
 import { errorText, IS_LOCAL_SUPABASE, supabase } from "@/lib/supabase";
 import { useMe } from "@/lib/session";
+import { Waiting } from "@/components/Waiting";
 import { safeNext } from "@/lib/format";
 
 // Five friend accounts, named 1 to 5 (see supabase/migrations/*_friend_accounts.sql).
@@ -63,9 +64,10 @@ export function LoginFlow() {
       );
     }
     localStorage.setItem(LAST_FRIEND, String(friend));
+    setPin("");
   }
 
-  if (me.status === "loading" || signedIn) return <p className="hint">Loading…</p>;
+  if (me.status === "loading" || me.status === "error" || signedIn) return <Waiting problem={me.status === "error" ? me.message : null} />;
 
   return (
     <form className="panel" onSubmit={signIn} style={{ display: "grid", gap: 16 }}>
