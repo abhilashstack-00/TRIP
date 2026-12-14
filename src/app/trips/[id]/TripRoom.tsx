@@ -306,6 +306,16 @@ export function TripRoom({ id }: { id: string }) {
     }
   }
 
+  /** How many people the budget is split between; null goes back to counting the trip room. */
+  async function setGroupSize(people: number | null) {
+    setTrip((t) => (t ? { ...t, group_size: people } : t));
+    const { error } = await supabase().rpc("set_trip_group_size", { p_trip: id, p_people: people });
+    if (error) {
+      await loadTrip();
+      throw new Error(errorText(error));
+    }
+  }
+
   async function saveBudget(next: BudgetSettings) {
     const { error } = await supabase().rpc("set_trip_budget", {
       p_trip: id,
@@ -562,6 +572,7 @@ export function TripRoom({ id }: { id: string }) {
               onSetOrder={setOrder}
               onFitLoose={() => fitLoose(tripPlaces)}
               onSaveBudget={saveBudget}
+              onSetGroupSize={setGroupSize}
               onSetDayStart={setDayStart}
               onLock={setLocked}
               onRemove={removePlace}

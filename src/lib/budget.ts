@@ -1,7 +1,8 @@
 // Per-person trip budget in INR, as the design doc describes:
 //   travel + stay x nights / people per room + food x days + getting around + entry fees.
-// Every part is a range (low to high) because group trips vary a lot. The rates are rough starting
-// figures from general knowledge, not live prices.
+// Shared costs are worked out for the whole group, then split evenly: the rooms it needs, the cars it
+// rents, the cabs or tempo travellers it hires. Every part is a range (low to high) because group
+// trips vary a lot. The rates are rough starting figures from general knowledge, not live prices.
 
 import { roadKm, straightKm } from "./geo";
 import type { BudgetTier, TravelMode } from "./types";
@@ -23,6 +24,9 @@ export const TRAVEL: Record<TravelMode, string> = {
 };
 
 const CAB_SEATS = 6;
+/** Bigger groups get around in tempo travellers: 12 seats, at about this many times a cab's rate per km. */
+const TEMPO_SEATS = 12;
+const TEMPO_RATE = 1.6;
 const CAR_SEATS = 5;
 const CAR_RENT_PER_DAY: Range = [2500, 4500];
 const FUEL_PER_KM: Range = [7, 10];
@@ -50,6 +54,21 @@ const mul = (r: Range, k: number): Range => [r[0] * k, r[1] * k];
 const add = (...rs: Range[]): Range => rs.reduce<Range>((s, r) => [s[0] + r[0], s[1] + r[1]], [0, 0]);
 const atLeast = (r: Range, min: Range): Range => [Math.max(r[0], min[0]), Math.max(r[1], min[1])];
 
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const splitText = (people: number) => (people > 1 ? `, split ${people} ways` : "");
+
+/** Self-drive cars the group needs, five people to a car. */
+export const carsFor = (people: number) => Math.ceil(people / CAR_SEATS);
+
+/** What the group hires to get around the destination: one cab for up to six, tempo travellers beyond. */
+export function localRide(tier: BudgetTier, people: number): { label: string; count: number; perKm: Range } {
+  if (people <= CAB_SEATS) return { label: "cab", count: 1, perKm: TIERS[tier].cabPerKm };
+  return { label: "tempo traveller", count: Math.ceil(people / TEMPO_SEATS), perKm: mul(TIERS[tier].cabPerKm, TEMPO_RATE) };
+}
+
+/** Rooms the group needs: everyone sharing as agreed, the last room taking whoever is left. */
+export const roomsFor = (people: number, sharing: number) => Math.ceil(people / Math.max(1, sharing));
+
 /** Return travel per person from the starting city, or null when it can't be worked out yet. */
 export function travelCost(mode: TravelMode, start: Point, main: Point, people: number, days: number): Range {
   const road = roadKm(start, main);
@@ -65,7 +84,7 @@ export function travelCost(mode: TravelMode, start: Point, main: Point, people: 
       return mul(add([2500, 4500], mul([3, 5], air)), 2);
     }
     case "car": {
-      const cars = Math.ceil(people / CAR_SEATS);
+      const cars = carsFor(people);
       const perCar = add(mul(CAR_RENT_PER_DAY, days), mul(FUEL_PER_KM, road * 2), mul(TOLL_PER_KM, road * 2));
       return mul(perCar, cars / people);
     }
@@ -74,8 +93,10 @@ export function travelCost(mode: TravelMode, start: Point, main: Point, people: 
 
 /** What one extra km driven around the destination costs each person. */
 function localPerKm(input: Pick<BudgetInput, "tier" | "travelMode" | "people">): Range {
-  if (input.travelMode === "car") return mul(FUEL_PER_KM, Math.ceil(input.people / CAR_SEATS) / input.people);
-  return mul(TIERS[input.tier].cabPerKm, Math.ceil(input.people / CAB_SEATS) / input.people);
+  const people = Math.max(1, input.people);
+  if (input.travelMode === "car") return mul(FUEL_PER_KM, carsFor(people) / people);
+  const ride = localRide(input.tier, people);
+  return mul(ride.perKm, ride.count / people);
 }
 
 /** What going to one place and back adds per person: the drive plus its entry fee. */
@@ -89,6 +110,9 @@ export function estimate(input: BudgetInput): { total: Range; parts: BudgetPart[
   const people = Math.max(1, input.people);
   const nights = Math.max(0, input.days - 1);
   const sharing = Math.max(1, Math.min(input.roomSharing, people));
+  const rooms = roomsFor(people, sharing);
+  const cars = carsFor(people);
+  const ride = localRide(input.tier, people);
 
   const travel: BudgetPart = !input.travelMode
     ? { key: "travel", label: "Getting there", range: [0, 0], note: "Not counted yet: pick how you're getting there" }
@@ -98,7 +122,7 @@ export function estimate(input: BudgetInput): { total: Range; parts: BudgetPart[
           key: "travel",
           label: "Getting there",
           range: travelCost(input.travelMode, input.start, input.main, people, input.days),
-          note: `${TRAVEL[input.travelMode]}, return, about ${roadKm(input.start, input.main)} km each way${input.travelMode === "car" ? `, rent and fuel split ${Math.min(people, CAR_SEATS)} ways` : ""}`,
+          note: `${TRAVEL[input.travelMode]}, return, about ${roadKm(input.start, input.main)} km each way${input.travelMode === "car" ? `, ${plural(cars, "car")} (rent, fuel and tolls)${splitText(people)}` : ""}`,
         };
 
   const parts: BudgetPart[] = [
@@ -106,8 +130,8 @@ export function estimate(input: BudgetInput): { total: Range; parts: BudgetPart[
     {
       key: "stay",
       label: "Stay",
-      range: mul(tier.room, nights / sharing),
-      note: `${nights} ${nights === 1 ? "night" : "nights"}, ${sharing} per room, ${tier.label.toLowerCase()}`,
+      range: mul(tier.room, (nights * rooms) / people),
+      note: `${plural(nights, "night")}, ${people === 1 ? "1 room" : `${plural(rooms, "room")} (${sharing} per room)`}, ${tier.label.toLowerCase()}`,
     },
     { key: "food", label: "Food", range: mul(tier.food, input.days), note: `${input.days} ${input.days === 1 ? "day" : "days"}` },
     {
@@ -115,7 +139,7 @@ export function estimate(input: BudgetInput): { total: Range; parts: BudgetPart[
       label: "Getting around",
       range: mul(localPerKm({ ...input, people }), input.localKm),
       note: input.localKm
-        ? `About ${input.localKm} km between places by ${input.travelMode === "car" ? "your car (fuel)" : "shared cab"}`
+        ? `About ${input.localKm} km between places by ${input.travelMode === "car" ? `your ${cars === 1 ? "car" : `${cars} cars`} (fuel)` : ride.count === 1 ? `${people > 1 ? "shared " : ""}${ride.label}` : `${ride.count} ${ride.label}s`}${splitText(people)}`
         : "No driving planned yet",
     },
     {

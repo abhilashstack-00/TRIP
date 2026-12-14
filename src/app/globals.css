@@ -830,6 +830,72 @@ a {
   margin-left: -1px;
   background: var(--ink);
 }
+.plan-group {
+  margin: -4px 0 10px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+}
+/* People going: a stepper you can also type in, with who's counted next to it. */
+.plan-people {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 14px;
+  font-size: 15px;
+  color: var(--mute);
+}
+.plan-people-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.plan-people-row .sub {
+  flex: 1 1 200px;
+  margin: 0;
+  font-size: 14px;
+}
+.stepper {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--soft);
+  overflow: hidden;
+}
+.stepper button {
+  width: 46px;
+  min-height: 46px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.stepper button:disabled {
+  color: var(--line);
+}
+.stepper input {
+  width: 56px;
+  border: 0;
+  border-inline: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--card);
+  text-align: center;
+  font: 700 18px var(--font-unbounded), sans-serif;
+  color: var(--ink);
+}
+.plan-reset {
+  min-height: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  font: inherit;
+  color: var(--gem);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .plan-cap {
   margin: 0 0 8px;
   color: var(--ok);

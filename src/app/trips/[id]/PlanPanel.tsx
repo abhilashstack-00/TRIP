@@ -35,6 +35,8 @@ type Props = {
   /** Puts every place that isn't on a day onto the day it fits best. */
   onFitLoose: () => Promise<void>;
   onSaveBudget: (next: BudgetSettings) => Promise<void>;
+  /** How many people the budget is split between; null counts everyone in the trip room. */
+  onSetGroupSize: (people: number | null) => Promise<void>;
   /** When each day starts, in minutes after midnight. */
   onSetDayStart: (minutes: number) => Promise<void>;
   onLock: (locked: boolean) => Promise<void>;
@@ -71,7 +73,7 @@ const lowerFirst = (s: string) => (/^[A-Z]{2}/.test(s) ? s : s.charAt(0).toLower
 const money = (r: Range) => (roundRupees(r[0]) === roundRupees(r[1]) ? inr(roundRupees(r[0])) : `${inr(roundRupees(r[0]))} to ${inr(roundRupees(r[1]))}`);
 
 export function PlanPanel(props: Props) {
-  const { trip, isAdmin, locked, hilly, memberCount, shortlist, plan, onSetDays, onSetOrder, onFitLoose, onSaveBudget, onSetDayStart, onLock, onRemove } =
+  const { trip, isAdmin, locked, hilly, memberCount, shortlist, plan, onSetDays, onSetOrder, onFitLoose, onSaveBudget, onSetGroupSize, onSetDayStart, onLock, onRemove } =
     props;
   const main = trip.main;
   const settings: BudgetSettings = {
@@ -87,6 +89,8 @@ export function PlanPanel(props: Props) {
   const [copied, setCopied] = useState(false);
   const [cityText, setCityText] = useState(trip.start_city ?? "");
   const [capText, setCapText] = useState(trip.budget_cap_inr ? String(trip.budget_cap_inr) : "");
+  /** What's typed in the People going box, until it's saved (null shows the saved number). */
+  const [peopleDraft, setPeopleDraft] = useState<string | null>(null);
 
   // Where the starting city is, for the travel cost.
   const [startSpot, setStartSpot] = useState<{ city: string; spot: FoundPlace | null } | null>(null);
@@ -108,20 +112,22 @@ export function PlanPanel(props: Props) {
   const datedDays = tripDays(trip.start_date, trip.end_date);
   const { dayCount, days, unplanned } = plan;
 
-  // Budget.
+  // Budget, split between everyone going: the trip room's members unless the group set its own count.
+  const people = trip.group_size ?? Math.max(1, memberCount);
   const localKm = days.reduce((s, d) => s + d.km, 0) + unplanned.reduce((s, { tp }) => s + roadKm(main, tp.place) * 2, 0);
   const budgetInput = {
     tier: settings.tier,
     travelMode: settings.travelMode,
     start,
     main,
-    people: Math.max(1, memberCount),
+    people,
     roomSharing: settings.roomSharing,
     days: dayCount,
     localKm,
     entryFees: shortlist.reduce((s, { tp }) => s + tp.place.avg_entry_inr, 0),
   };
   const { total, parts } = estimate(budgetInput);
+  const groupTotal: Range = [total[0] * people, total[1] * people];
   const cap = settings.cap;
   const pricey = cap && total[1] > cap
     ? shortlist
@@ -144,6 +150,18 @@ export function PlanPanel(props: Props) {
   }
 
   const save = (change: Partial<BudgetSettings>) => run(() => onSaveBudget({ ...settings, ...change }));
+
+  /** Saves the head count (null: count the trip room again). */
+  const setPeople = (next: number | null) => run(() => onSetGroupSize(next));
+  function savePeopleDraft() {
+    if (peopleDraft === null) return;
+    const n = Number(peopleDraft.replace(/[^\d]/g, ""));
+    setPeopleDraft(null);
+    if (!peopleDraft.trim() || !Number.isInteger(n) || n < 1 || n > 99) {
+      return setProblem("Pick between 1 and 99 people going.");
+    }
+    if (n !== people) setPeople(n);
+  }
 
   function saveTrip(e: FormEvent) {
     e.preventDefault();
@@ -186,7 +204,7 @@ export function PlanPanel(props: Props) {
         }`,
     ),
     "",
-    `About ${money(total)} per person (${TIERS[settings.tier].label.toLowerCase()}${settings.travelMode ? `, ${lowerFirst(TRAVEL[settings.travelMode])}` : ""})`,
+    `About ${money(total)} per person${people > 1 ? `, ${money(groupTotal)} for all ${people}` : ""} (${TIERS[settings.tier].label.toLowerCase()}${settings.travelMode ? `, ${lowerFirst(TRAVEL[settings.travelMode])}` : ""})`,
     `${window.location.origin}/trips/${trip.id}`,
   ].join("\n");
 
@@ -316,6 +334,11 @@ export function PlanPanel(props: Props) {
       <section className="panel plan-budget" aria-labelledby="budget-h">
         <h2 id="budget-h">Budget per person</h2>
         <p className="plan-total">{money(total)}</p>
+        {people > 1 ? (
+          <p className="plan-group">
+            {money(groupTotal)} for all {people} people
+          </p>
+        ) : null}
         {cap ? (
           <>
             <div className="meter" aria-hidden="true">
@@ -367,6 +390,46 @@ export function PlanPanel(props: Props) {
 
         <fieldset className="plan-settings" disabled={frozen}>
           <legend className="sr-only">Budget settings</legend>
+          <div className="plan-people">
+            <span id="people-going">People going</span>
+            <div className="plan-people-row">
+              <div className="stepper" role="group" aria-labelledby="people-going">
+                <button type="button" aria-label="One person fewer" onClick={() => setPeople(people - 1)} disabled={people <= 1}>
+                  −
+                </button>
+                <input
+                  aria-labelledby="people-going"
+                  inputMode="numeric"
+                  maxLength={2}
+                  value={peopleDraft ?? String(people)}
+                  onChange={(e) => setPeopleDraft(e.target.value)}
+                  onBlur={savePeopleDraft}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") savePeopleDraft();
+                  }}
+                />
+                <button type="button" aria-label="One more person" onClick={() => setPeople(people + 1)} disabled={people >= 99}>
+                  +
+                </button>
+              </div>
+              <p className="sub">
+                {trip.group_size === null ? (
+                  <>
+                    Everyone in the trip room ({memberCount}). Change it if friends without the app are coming too.
+                  </>
+                ) : (
+                  <>
+                    {memberCount} in the trip room.{" "}
+                    {trip.group_size !== memberCount ? (
+                      <button type="button" className="plan-reset" onClick={() => setPeople(null)}>
+                        Count the trip room instead
+                      </button>
+                    ) : null}
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
           <div className="chips" role="group" aria-label="Style">
             {(Object.keys(TIERS) as BudgetTier[]).map((t) => (
               <button key={t} type="button" aria-pressed={settings.tier === t} onClick={() => save({ tier: t })}>
@@ -423,8 +486,8 @@ export function PlanPanel(props: Props) {
           ) : null}
         </fieldset>
         <p className="small">
-          Rough figures for {Math.max(1, memberCount)} {memberCount === 1 ? "person" : "people"} over {dayCount} days
-          {datedDays ? "" : " (no trip dates yet, so 3 days is assumed)"}, from typical {TIERS[settings.tier].label.toLowerCase()} prices. Not live fares.
+          Rough figures for {people} {people === 1 ? "person" : "people"} over {dayCount} days
+          {datedDays ? "" : " (no trip dates yet, so 3 days is assumed)"}, from typical {TIERS[settings.tier].label.toLowerCase()} prices. Rooms, cars and cabs are counted for the whole group and split evenly; past six people the group gets around in 12-seat tempo travellers. Not live fares.
         </p>
       </section>
 
