@@ -22,6 +22,16 @@ export function tripDays(start: string | null, end: string | null): number | nul
   return Math.round(ms / 86_400_000) + 1;
 }
 
+const weekdayDate = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+
+/** "Thu 15 Jan" for day `day` (1-based) of a trip starting on `start`, or "" without a start date. */
+export function tripDayDate(start: string | null, day: number): string {
+  if (!start) return "";
+  const d = new Date(start + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + day - 1);
+  return weekdayDate.format(d);
+}
+
 const time = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit" });
 export function clock(iso: string): string {
   return time.format(new Date(iso));

@@ -742,3 +742,157 @@ a {
   outline: 3px solid var(--acc);
   outline-offset: 2px;
 }
+
+/* Plan tab: budget, day by day, share and lock */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.plan-budget {
+  margin-bottom: 20px;
+}
+.plan-budget h2,
+.plan-head h2 {
+  font-size: 18px;
+}
+.plan-total {
+  font: 700 26px/1.2 var(--font-unbounded), var(--font-hind), sans-serif;
+  color: var(--acc);
+  margin: 8px 0 10px;
+}
+.meter {
+  position: relative;
+  height: 10px;
+  border-radius: 99px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  margin-bottom: 8px;
+}
+.meter span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 99px;
+  background: var(--ok);
+}
+.meter span.over {
+  background: var(--bad);
+}
+.meter i {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink);
+}
+.plan-cap {
+  margin: 0 0 8px;
+  color: var(--ok);
+  font-weight: 600;
+}
+.plan-cap.over {
+  color: var(--bad);
+}
+.plan-parts {
+  margin: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.plan-parts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.plan-parts dt {
+  font-weight: 600;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.plan-parts dt .sub {
+  display: block;
+  font-weight: 400;
+  font-size: 14px;
+}
+.plan-parts dd {
+  flex: none;
+  margin: 0;
+  font-weight: 600;
+  white-space: nowrap;
+  text-align: right;
+}
+.plan-settings {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.plan-settings:disabled {
+  opacity: 0.6;
+}
+.plan-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: end;
+  margin-top: 8px;
+}
+.plan-row .field {
+  flex: 1 1 140px;
+}
+.plan-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.plan-day {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+}
+.plan-day h3 {
+  font-size: 16px;
+}
+.plan-day > .sub {
+  margin: 2px 0 6px;
+  font-size: 14px;
+}
+.plan-day.unplanned {
+  border-style: dashed;
+}
+.plan-stop {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 0;
+}
+.plan-stop .num {
+  background: var(--acc);
+  color: var(--on-acc);
+}
+.plan-stop select {
+  min-height: 40px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  padding: 0 8px;
+}
+.plan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.plan-budget .field input,
+.plan-budget .field select {
+  background: var(--bg);
+}

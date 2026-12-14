@@ -6,6 +6,8 @@ import type { Place, TripPlace, Vote, VoteValue } from "@/lib/types";
 import type { RoomPerson } from "./TripRoom";
 
 type Props = {
+  /** The admin has locked the plan: no adding, voting or removing. */
+  locked: boolean;
   meId: string;
   isAdmin: boolean;
   main: Place;
@@ -35,7 +37,7 @@ const SOURCE_LABELS: Record<TripPlace["source"], string> = {
 };
 
 export function PlacesPanel(props: Props) {
-  const { meId, isAdmin, main, hilly, numbered, votes, people, memberCount, shortlisted, onVote, onAdd, onRemove } = props;
+  const { locked, meId, isAdmin, main, hilly, numbered, votes, people, memberCount, shortlisted, onVote, onAdd, onRemove } = props;
   const need = Math.floor(memberCount / 2) + 1;
 
   const ups = (tp: TripPlace) => votes.filter((v) => v.trip_place_id === tp.id && v.value === "up").length;
@@ -43,18 +45,26 @@ export function PlacesPanel(props: Props) {
 
   return (
     <>
-      <PlaceSearch
-        label="Add a place"
-        placeholder="Place name"
-        buttonLabel="Add place"
-        near={main}
-        taken={[main, ...numbered.map(({ tp }) => tp.place)]}
-        onPick={onAdd}
-      />
-      <p className="hint">
-        Search by name, tap the map, or browse Hidden gems. A place makes the shortlist with {need} of {memberCount} yes{" "}
-        {need === 1 ? "vote" : "votes"}.
-      </p>
+      {locked ? (
+        <div className="notice" role="status">
+          The plan is locked, so the list and votes are frozen. See the Plan tab.
+        </div>
+      ) : (
+        <>
+          <PlaceSearch
+            label="Add a place"
+            placeholder="Place name"
+            buttonLabel="Add place"
+            near={main}
+            taken={[main, ...numbered.map(({ tp }) => tp.place)]}
+            onPick={onAdd}
+          />
+          <p className="hint">
+            Search by name, tap the map, or browse Hidden gems. A place makes the shortlist with {need} of {memberCount} yes{" "}
+            {need === 1 ? "vote" : "votes"}.
+          </p>
+        </>
+      )}
 
       {sorted.length === 0 ? <div className="empty">No places yet. Add the first one above.</div> : null}
 
@@ -67,7 +77,7 @@ export function PlacesPanel(props: Props) {
         const yesNames = votes
           .filter((v) => v.trip_place_id === tp.id && v.value === "up")
           .map((v) => people[v.user_id]?.name ?? "Friend");
-        const canRemove = tp.added_by === meId || isAdmin;
+        const canRemove = !locked && (tp.added_by === meId || isAdmin);
 
         return (
           <article key={tp.id} className={`card${on ? " on" : ""}`}>
@@ -99,6 +109,7 @@ export function PlacesPanel(props: Props) {
                   type="button"
                   className={mine === value ? "mine" : ""}
                   aria-pressed={mine === value}
+                  disabled={locked}
                   onClick={() => onVote(tp, value)}
                 >
                   {label} {count(value)}

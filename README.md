@@ -8,7 +8,7 @@ The product design doc and the clickable prototype live as Claude artifacts; thi
 
 This is the first slice of the roadmap (weeks 1 to 2):
 
-- **Sign-in for one group of friends**: five accounts named **1** to **5**, each with its own PIN. Nobody else can sign up.
+- **Sign-in for one group of friends**: five accounts named **1** to **5**, all with the PIN 1234. Nobody else can sign up.
 - **Trip rooms**: create a trip (destination, dates, budget cap, start city); you become its admin.
 - **Invites**: copy the link or share it on WhatsApp. Friends join from `/join/<code>`. Up to 8 people per trip.
 - **Group chat**, live for everyone in the room.
@@ -16,8 +16,10 @@ This is the first slice of the roadmap (weeks 1 to 2):
 - **Hidden gems**: well-known spots around the destination, a place on the list, or any spot tapped on the map. Ranked by **buzz**: Wikipedia reads over the last 60 days plus how many languages cover the place. Filter by kind, switch to "Lesser known", and open Instagram, YouTube or Reddit searches for each.
 - **Voting**: Yes, Maybe or Skip. Adding a place counts as your Yes. The shortlist updates live.
 - **Map** of the destination and every place, numbered to match the list, with rough distance and drive time. Gems show as blue dots.
+- **Plan tab**: a per-person budget range (getting there, stay, food, day trips, entry fees) against the cap, with the costliest places to reach when it goes over. Pick the style (backpacker, mid-range, comfort), how you're travelling, people per room, the cap and the starting city. **Plan days for me** groups the shortlist into day trips with the least driving, or move places between days yourself. Copy the plan or share it on WhatsApp.
+- **Locking**: the admin locks the plan when everyone agrees. Places, votes, days and the shortlist freeze (chat stays open) until the admin unlocks it.
 
-Not built yet: reel and tip parsing, the budget planner, and the Getting there tab.
+Not built yet: reel and tip parsing, and live fares and travel options (the Getting there tab). Budget figures are rough typical prices, not live fares.
 
 ## Run it locally
 
@@ -37,7 +39,7 @@ npm run dev
 
 Open http://localhost:3000 (or whichever port the dev server prints).
 
-**Sign-in (local):** pick friend 1 to 5 and type the PIN **1234**. The accounts come from `supabase/migrations/20261210090000_friend_accounts.sql`, which also shows how to change a PIN.
+**Sign-in:** pick friend 1 to 5 and type the PIN **1234**. The accounts come from `supabase/migrations/20261210090000_friend_accounts.sql`, which also shows how to change a PIN.
 
 **Two friends in one browser:** sign-ins are stored per site address, so open `http://localhost:3000` as one person and `http://127.0.0.1:3000` as another to try the room together.
 
@@ -56,8 +58,7 @@ The site runs on **Vercel** and the database on **Supabase**, both on free plans
    ```
 3. **Block new signups:** in the Supabase dashboard, Authentication → Sign In / Providers → turn off **Allow new users to sign up**.
 4. **Vercel:** sign in at [vercel.com](https://vercel.com) with GitHub, choose Add New → Project and import this repository. Add two environment variables from Supabase (Project Settings → API Keys and Data API): `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Deploy.
-5. Give each friend their own PIN (see the SQL in that migration) and send it to them privately with the site link. Keep the PINs out of this repo.
-6. Each friend picks their number and types their PIN.
+5. Send the site link to your friends. Each one picks their number and types the PIN 1234.
 
 Every push to `master` redeploys the site.
 
@@ -82,7 +83,7 @@ To reset the local database (re-run migrations and the seed): `npx supabase db r
 
 ## Before going live
 
-- **Sign-in** is deliberately simple: five PIN accounts for one friend group. The starting PIN 1234 is in this public repo, so the live site uses a different PIN per friend, set straight in the database and never committed. Phone OTP sign-in would need an SMS provider (Twilio, MSG91 and similar).
+- **Sign-in** is deliberately simple: five accounts for one friend group, all with the PIN 1234. The PIN is in this public repo, so anyone with the site link could sign in as a friend; the migration shows how to change a PIN if that ever matters. Phone OTP sign-in would need an SMS provider (Twilio, MSG91 and similar). Phone OTP sign-in would need an SMS provider (Twilio, MSG91 and similar).
 - **Place search** uses OpenStreetMap's Nominatim, which needs no key but only allows light use. Swap it for Google Places or Ola Maps, as the design doc plans.
 - **Hidden gems** uses the free Wikidata query service and Wikipedia's page-view counts, cached for a day per area. Both ask for light, polite use; at real traffic, precompute gems per destination instead of on demand. YouTube and Reddit counts could be added with their APIs (each needs a key); Instagram has no public API for this, so the app links to a search there instead.
 - **Map tiles** come from tile.openstreetmap.org, also for light use only. Switch to a keyed tile provider.

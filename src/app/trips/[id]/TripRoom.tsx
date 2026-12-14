@@ -20,7 +20,10 @@ import type { FoundPlace, Gem, Member, Message, Place, PlaceSource, Profile, Tri
 import { ChatPanel } from "./ChatPanel";
 import { GemsPanel } from "./GemsPanel";
 import { PlacesPanel } from "./PlacesPanel";
+import { PlanPanel, type BudgetSettings } from "./PlanPanel";
 import { InviteBar } from "./InviteBar";
+
+const LOCKED = "The plan is locked. Ask the admin to unlock it first.";
 
 const TripMap = dynamic(() => import("@/components/TripMap"), {
   ssr: false,
@@ -40,7 +43,7 @@ export function TripRoom({ id }: { id: string }) {
   const [tripPlaces, setTripPlaces] = useState<TripPlace[]>([]);
   const [votes, setVotes] = useState<Vote[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
-  const [tab, setTab] = useState<"chat" | "places" | "gems">("chat");
+  const [tab, setTab] = useState<"chat" | "places" | "gems" | "plan">("chat");
   const [gemCentre, setGemCentre] = useState<Spot | null>(null);
   const [gemRadius, setGemRadius] = useState(40);
   const [gemFilter, setGemFilter] = useState<GemFilter>({ group: "all", mode: "famous" });
@@ -93,16 +96,28 @@ export function TripRoom({ id }: { id: string }) {
     setMessages((data as Message[]).reverse());
   }, [id]);
 
+  const fetchTrip = useCallback(
+    () =>
+      supabase()
+        .from("trips")
+        .select(`*, main:places!trips_main_place_id_fkey(${PLACE_COLUMNS})`)
+        .eq("id", id)
+        .maybeSingle(),
+    [id],
+  );
+
+  const loadTrip = useCallback(async () => {
+    const { data, error } = await fetchTrip();
+    if (error) return setError(errorText(error));
+    if (data) setTrip(data as Trip);
+  }, [fetchTrip]);
+
   // First load.
   useEffect(() => {
     if (!userId) return;
     let live = true;
     (async () => {
-      const { data, error } = await supabase()
-        .from("trips")
-        .select(`*, main:places!trips_main_place_id_fkey(${PLACE_COLUMNS})`)
-        .eq("id", id)
-        .maybeSingle();
+      const { data, error } = await fetchTrip();
       if (!live) return;
       if (error && error.code !== "22P02") return setError(errorText(error));
       setTrip((data as Trip | null) ?? null);
@@ -111,9 +126,9 @@ export function TripRoom({ id }: { id: string }) {
     return () => {
       live = false;
     };
-  }, [id, userId, loadMembers, loadPlaces, loadVotes, loadMessages]);
+  }, [id, userId, fetchTrip, loadMembers, loadPlaces, loadVotes, loadMessages]);
 
-  // Live updates: chat, votes, places and members.
+  // Live updates: chat, votes, places, members, and the trip's budget settings and lock.
   const placeIds = useRef(new Set<string>());
   useEffect(() => {
     placeIds.current = new Set(tripPlaces.map((tp) => tp.id));
@@ -148,11 +163,14 @@ export function TripRoom({ id }: { id: string }) {
       .on("postgres_changes", { event: "DELETE", schema: "public", table: "trip_members" }, (p) => {
         if ((p.old as Partial<Member>).trip_id === id) loadMembers();
       })
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "trips", filter: `id=eq.${id}` }, () => loadTrip())
       .subscribe();
     return () => {
       sb.removeChannel(channel);
     };
-  }, [id, userId, tripFound, loadMembers, loadPlaces, loadVotes, loadMessages]);
+  }, [id, userId, tripFound, loadTrip, loadMembers, loadPlaces, loadVotes, loadMessages]);
+
+  const locked = trip?.status === "locked";
 
   const people = useMemo<Record<string, RoomPerson>>(
     () =>
@@ -162,17 +180,20 @@ export function TripRoom({ id }: { id: string }) {
     [members, profiles],
   );
 
+  // While planning, the shortlist follows the votes live. Once locked it is frozen in the database.
   const shortlisted = useCallback(
     (tp: TripPlace) => {
       if (tp.status === "dropped") return false;
+      if (locked) return tp.status === "shortlisted";
       const ups = votes.filter((v) => v.trip_place_id === tp.id && v.value === "up").length;
       return ups * 2 > members.length;
     },
-    [votes, members.length],
+    [votes, members.length, locked],
   );
 
   async function castVote(tp: TripPlace, value: VoteValue) {
     if (!userId) return;
+    if (locked) return setError(LOCKED);
     const sb = supabase();
     const mine = votes.find((v) => v.trip_place_id === tp.id && v.user_id === userId);
     const others = (list: Vote[]) => list.filter((v) => !(v.trip_place_id === tp.id && v.user_id === userId));
@@ -196,6 +217,7 @@ export function TripRoom({ id }: { id: string }) {
 
   async function addPlace(place: Place, source: PlaceSource = "name", note?: string) {
     if (!trip) return;
+    if (locked) throw new Error(LOCKED);
     if (place.id === trip.main_place_id) throw new Error(`${place.name} is the trip's main destination already.`);
     if (tripPlaces.some((tp) => tp.place_id === place.id)) throw new Error(`${place.name} is already on the list.`);
     const { error } = await supabase()
@@ -241,10 +263,44 @@ export function TripRoom({ id }: { id: string }) {
   );
 
   async function removePlace(tp: TripPlace) {
+    if (locked) return setError(LOCKED);
     if (!window.confirm(`Remove ${tp.place.name} from the list? Its votes go too.`)) return;
     const { error } = await supabase().from("trip_places").delete().eq("id", tp.id);
     if (error) return setError(errorText(error));
     await Promise.all([loadPlaces(), loadVotes(), loadMessages()]);
+  }
+
+  // Day plan, budget and lock. Errors are thrown for PlanPanel to show next to what failed.
+  async function setDays(ids: string[], days: (number | null)[]) {
+    const next = new Map(ids.map((placeId, i) => [placeId, days[i]]));
+    setTripPlaces((list) => list.map((tp) => (next.has(tp.id) ? { ...tp, day_no: next.get(tp.id) ?? null } : tp)));
+    const { error } = await supabase().rpc("set_trip_place_days", { p_trip: id, p_ids: ids, p_days: days });
+    if (error) {
+      await loadPlaces();
+      throw new Error(errorText(error));
+    }
+  }
+
+  async function saveBudget(next: BudgetSettings) {
+    const { error } = await supabase().rpc("set_trip_budget", {
+      p_trip: id,
+      p_tier: next.tier,
+      p_travel_mode: next.travelMode,
+      p_room_sharing: next.roomSharing,
+      p_budget_cap_inr: next.cap,
+      p_start_city: next.startCity ?? "",
+    });
+    if (error) throw new Error(errorText(error));
+    await loadTrip();
+  }
+
+  async function setLocked(next: boolean) {
+    const { error } = await supabase()
+      .from("trips")
+      .update({ status: next ? "locked" : "planning" })
+      .eq("id", id);
+    if (error) throw new Error(errorText(error));
+    await Promise.all([loadTrip(), loadPlaces()]);
   }
 
   async function sendMessage(body: string) {
@@ -330,6 +386,10 @@ export function TripRoom({ id }: { id: string }) {
             <button role="tab" aria-selected={tab === "gems"} onClick={() => setTab("gems")}>
               Hidden gems
             </button>
+            <button role="tab" aria-selected={tab === "plan"} onClick={() => setTab("plan")}>
+              Plan
+              {locked ? <b>Locked</b> : null}
+            </button>
           </div>
 
           {error ? (
@@ -367,8 +427,21 @@ export function TripRoom({ id }: { id: string }) {
               onList={gemOnList}
               onAdd={addGem}
             />
+          ) : tab === "plan" ? (
+            <PlanPanel
+              trip={trip}
+              isAdmin={myRole === "admin"}
+              locked={locked}
+              hilly={hilly}
+              memberCount={members.length}
+              shortlist={numbered.filter(({ tp }) => shortlisted(tp))}
+              onSetDays={setDays}
+              onSaveBudget={saveBudget}
+              onLock={setLocked}
+            />
           ) : (
             <PlacesPanel
+              locked={locked}
               meId={userId!}
               isAdmin={myRole === "admin"}
               main={trip.main}

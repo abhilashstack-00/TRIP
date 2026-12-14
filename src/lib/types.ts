@@ -46,8 +46,15 @@ export type Trip = {
   status: "planning" | "locked" | "done";
   invite_code: string;
   created_by: string;
+  budget_tier: BudgetTier;
+  travel_mode: TravelMode | null;
+  /** People sharing a room, 1 to 4. */
+  room_sharing: number;
   main: Place;
 };
+
+export type BudgetTier = "backpacker" | "mid" | "comfort";
+export type TravelMode = "train_sleeper" | "train_3ac" | "bus" | "flight" | "car";
 
 export type Member = {
   trip_id: string;
