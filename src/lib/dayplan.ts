@@ -219,3 +219,30 @@ export function planDays<S extends Planned>(base: Point, shortlist: S[], datedDa
 }
 
 export type DayPlan<S extends Planned = Planned> = ReturnType<typeof planDays<S>>;
+
+/**
+ * Puts places that aren't on a day yet onto the day where each adds the least driving, leaving the
+ * places already on days where they are. While some day has room, no day takes more than its fair
+ * share. Farthest places go first so they anchor their days. When days are equally good, a middle
+ * day wins over the first and last, which usually go on travelling.
+ */
+export function fitIntoDays(base: Point, placed: (Stop & { day: number })[], loose: Stop[], dayCount: number): Map<string, number> {
+  const fit = new Map<string, number>();
+  if (!loose.length || dayCount < 1) return fit;
+  const byDay: Stop[][] = Array.from({ length: dayCount }, (_, i) => placed.filter((p) => p.day === i + 1));
+  const fair = Math.ceil((placed.length + loose.length) / dayCount);
+  const km = (stops: Stop[]) => loopKm(base, visitOrder(base, stops));
+  const edge = (i: number) => (dayCount >= 3 && (i === 0 || i === dayCount - 1) ? 1 : 0);
+
+  for (const s of [...loose].sort((a, b) => straightKm(base, b) - straightKm(base, a))) {
+    const open = byDay.map((_, i) => i).filter((i) => byDay[i].length < fair);
+    const choices = (open.length ? open : byDay.map((_, i) => i)).map((i) => ({
+      i,
+      extra: km([...byDay[i], s]) - km(byDay[i]),
+    }));
+    choices.sort((a, b) => a.extra - b.extra || byDay[a.i].length - byDay[b.i].length || edge(a.i) - edge(b.i) || a.i - b.i);
+    byDay[choices[0].i].push(s);
+    fit.set(s.id, choices[0].i + 1);
+  }
+  return fit;
+}

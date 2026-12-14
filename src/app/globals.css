@@ -903,9 +903,10 @@ a {
 }
 .plan-day-head {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
+  gap: 6px 10px;
 }
 .switch {
   display: inline-flex;
@@ -1010,4 +1011,32 @@ a {
   .plan-stop.ordered > select {
     grid-area: day;
   }
+}
+
+/* Dragging places between days. */
+.plan-howto {
+  margin: -2px 0 10px;
+  font-size: 14px;
+}
+.plan-stop[draggable="true"] {
+  cursor: grab;
+}
+.plan-stop.dragging {
+  opacity: 0.4;
+}
+.plan-stop.drop-before {
+  box-shadow: inset 0 3px 0 var(--acc);
+}
+.plan-day.drop {
+  outline: 2px dashed var(--acc);
+  outline-offset: 2px;
+}
+.votes select.day-pick {
+  min-height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  color: var(--ink);
+  font: inherit;
+  padding: 0 8px;
 }

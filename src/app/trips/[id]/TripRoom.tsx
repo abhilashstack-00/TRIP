@@ -12,7 +12,7 @@ import { PLACE_COLUMNS } from "@/lib/columns";
 import { errorText, supabase } from "@/lib/supabase";
 import { useMe } from "@/lib/session";
 import { Waiting } from "@/components/Waiting";
-import { planDays } from "@/lib/dayplan";
+import { autoPlan, fitIntoDays, planDays } from "@/lib/dayplan";
 import { dateRange, inr, tripDays } from "@/lib/format";
 import { filterGems, useGems, type GemFilter } from "@/lib/gems";
 import { isHilly, straightKm } from "@/lib/geo";
@@ -77,8 +77,12 @@ export function TripRoom({ id }: { id: string }) {
       .select(`*, place:places(${PLACE_COLUMNS})`)
       .eq("trip_id", id)
       .order("created_at");
-    if (error) return setError(errorText(error));
+    if (error) {
+      setError(errorText(error));
+      return null;
+    }
     setTripPlaces(data as TripPlace[]);
+    return data as TripPlace[];
   }, [id]);
 
   const loadMessages = useCallback(async () => {
@@ -175,11 +179,37 @@ export function TripRoom({ id }: { id: string }) {
     if (locked) throw new Error(LOCKED);
     if (place.id === trip.main_place_id) throw new Error(`${place.name} is the trip's main destination already.`);
     if (tripPlaces.some((tp) => tp.place_id === place.id)) throw new Error(`${place.name} is already on the list.`);
-    const { error } = await supabase()
+    const { data: added, error } = await supabase()
       .from("trip_places")
-      .insert({ trip_id: id, place_id: place.id, source, note: note ?? null });
+      .insert({ trip_id: id, place_id: place.id, source, note: note ?? null })
+      .select("id")
+      .single();
     if (error) throw error;
-    await loadPlaces();
+    const fresh = await loadPlaces();
+    // Straight onto the day it fits best, so its route and order show up at once.
+    if (fresh && added) {
+      try {
+        await fitLoose(fresh, [added.id]);
+      } catch (err) {
+        setError(`${place.name} is on the trip, but couldn't go on a day: ${errorText(err)}`);
+      }
+    }
+  }
+
+  /**
+   * Puts places that aren't on a day onto the day where each adds the least driving (all of them,
+   * or just `only`). With nothing on a day yet, it plans every day from scratch instead.
+   */
+  async function fitLoose(list: TripPlace[], only?: string[]) {
+    if (!trip || trip.status === "locked") return;
+    const onTrip = list.filter((tp) => tp.status !== "dropped");
+    const { dayCount } = planDays(trip.main, onTrip.map((tp) => ({ tp })), tripDays(trip.start_date, trip.end_date));
+    const spot = (tp: TripPlace) => ({ id: tp.id, lat: tp.place.lat, lng: tp.place.lng });
+    const placed = onTrip.filter((tp) => tp.day_no && tp.day_no <= dayCount).map((tp) => ({ ...spot(tp), day: tp.day_no! }));
+    const loose = onTrip.filter((tp) => (!tp.day_no || tp.day_no > dayCount) && (!only || only.includes(tp.id))).map(spot);
+    const fit = placed.length || only ? fitIntoDays(trip.main, placed, loose, dayCount) : autoPlan(trip.main, loose, dayCount);
+    const ids = [...fit.keys()];
+    if (ids.length) await setDays(ids, ids.map((placeId) => fit.get(placeId)!));
   }
 
   // Map taps and Hidden gems.
@@ -419,6 +449,7 @@ export function TripRoom({ id }: { id: string }) {
               plan={plan}
               onSetDays={setDays}
               onSetOrder={setOrder}
+              onFitLoose={() => fitLoose(tripPlaces)}
               onSaveBudget={saveBudget}
               onLock={setLocked}
             />
@@ -429,6 +460,8 @@ export function TripRoom({ id }: { id: string }) {
               hilly={hilly}
               numbered={shortlist}
               people={people}
+              dayCount={plan.dayCount}
+              onSetDay={(tp, day) => setDays([tp.id], [day]).catch((err) => setError(errorText(err)))}
               onAdd={addPlace}
               onRemove={removePlace}
             />

@@ -12,6 +12,10 @@ type Props = {
   hilly: boolean;
   numbered: { tp: TripPlace; n: number }[];
   people: Record<string, RoomPerson>;
+  /** How many days the trip has, for the day menu. */
+  dayCount: number;
+  /** Moves a place to a day, or off the days with null. */
+  onSetDay: (tp: TripPlace, day: number | null) => void;
   onAdd: (place: Place) => Promise<void>;
   onRemove: (tp: TripPlace) => void;
 };
@@ -25,7 +29,7 @@ const SOURCE_LABELS: Record<TripPlace["source"], string> = {
 };
 
 export function PlacesPanel(props: Props) {
-  const { locked, main, hilly, numbered, people, onAdd, onRemove } = props;
+  const { locked, main, hilly, numbered, people, dayCount, onSetDay, onAdd, onRemove } = props;
 
   return (
     <>
@@ -44,8 +48,8 @@ export function PlacesPanel(props: Props) {
             onPick={onAdd}
           />
           <p className="hint">
-            Search by name, tap the map, or browse Hidden gems. Every place you add goes on the trip, and anyone can
-            remove one.
+            Search by name, tap the map, or browse Hidden gems. Every place you add goes on the day it fits best, and
+            anyone can remove one. Change days and the visiting order in the Plan tab.
           </p>
         </>
       )}
@@ -71,7 +75,7 @@ export function PlacesPanel(props: Props) {
                 {SOURCE_LABELS[tp.source]}
                 {tp.source === "gem" && p.hype_score ? `, buzz ${p.hype_score}` : ""}
               </span>
-              {tp.day_no ? <span className="tag short">Day {tp.day_no}</span> : null}
+              {locked && tp.day_no ? <span className="tag short">Day {tp.day_no}</span> : null}
               {p.crowd_level ? <span className="tag">{p.crowd_level}</span> : null}
               <span className="tag">{localWay(km, p.type)}</span>
             </div>
@@ -81,6 +85,19 @@ export function PlacesPanel(props: Props) {
             </div>
             {locked ? null : (
               <div className="votes">
+                <select
+                  className="day-pick"
+                  aria-label={`Day for ${p.name}`}
+                  value={tp.day_no && tp.day_no <= dayCount ? tp.day_no : ""}
+                  onChange={(e) => onSetDay(tp, e.target.value ? Number(e.target.value) : null)}
+                >
+                  <option value="">No day</option>
+                  {Array.from({ length: dayCount }, (_, i) => (
+                    <option key={i + 1} value={i + 1}>
+                      Day {i + 1}
+                    </option>
+                  ))}
+                </select>
                 <button type="button" onClick={() => onRemove(tp)} aria-label={`Remove ${p.name}`}>
                   Remove
                 </button>

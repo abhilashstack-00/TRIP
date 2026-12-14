@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type DragEvent, type FormEvent } from "react";
 import { estimate, placeCost, roundRupees, TIERS, TRAVEL, type Range } from "@/lib/budget";
 import { autoPlan, type DayPlan } from "@/lib/dayplan";
 import { dateRange, inr, tripDayDate, tripDays } from "@/lib/format";
@@ -29,6 +29,8 @@ type Props = {
   onSetDays: (ids: string[], days: (number | null)[]) => Promise<void>;
   /** Fixes a day's order, first to last, or with null puts the day back in auto order. */
   onSetOrder: (day: number, ids: string[] | null) => Promise<void>;
+  /** Puts every place that isn't on a day onto the day it fits best. */
+  onFitLoose: () => Promise<void>;
   onSaveBudget: (next: BudgetSettings) => Promise<void>;
   onLock: (locked: boolean) => Promise<void>;
 };
@@ -59,7 +61,7 @@ const lowerFirst = (s: string) => (/^[A-Z]{2}/.test(s) ? s : s.charAt(0).toLower
 const money = (r: Range) => (roundRupees(r[0]) === roundRupees(r[1]) ? inr(roundRupees(r[0])) : `${inr(roundRupees(r[0]))} to ${inr(roundRupees(r[1]))}`);
 
 export function PlanPanel(props: Props) {
-  const { trip, isAdmin, locked, hilly, memberCount, shortlist, plan, onSetDays, onSetOrder, onSaveBudget, onLock } = props;
+  const { trip, isAdmin, locked, hilly, memberCount, shortlist, plan, onSetDays, onSetOrder, onFitLoose, onSaveBudget, onLock } = props;
   const main = trip.main;
   const settings: BudgetSettings = {
     tier: trip.budget_tier,
@@ -184,6 +186,93 @@ export function PlanPanel(props: Props) {
   }
 
   const frozen = locked || busy;
+
+  // Drag and drop: a place onto another day moves it there; onto another place on its own day
+  // reorders the day. `dropAt.before` is the place it would land in front of.
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [dropAt, setDropAt] = useState<{ day: number | null; before: string | null } | null>(null);
+  const over = (day: number | null, before: string | null) =>
+    setDropAt((cur) => (cur?.day === day && cur.before === before ? cur : { day, before }));
+
+  function drop(day: number | null, before: string | null) {
+    const id = dragging;
+    setDragging(null);
+    setDropAt(null);
+    if (!id || frozen) return;
+    const from = days.find((d) => d.stops.some(({ tp }) => tp.id === id))?.day ?? null;
+    if (day === null) {
+      if (from !== null) run(() => onSetDays([id], [null]));
+      return;
+    }
+    const target = days[day - 1];
+    const now = target.stops.map(({ tp }) => tp.id);
+    const placed = now.filter((x) => x !== id);
+    const at = before ? placed.indexOf(before) : -1;
+    placed.splice(at < 0 ? placed.length : at, 0, id);
+    if (from === day) {
+      if (placed.join() !== now.join()) run(() => onSetOrder(day, placed));
+      return;
+    }
+    // To another day. A day in auto order works out where it goes; a day in a set order takes it
+    // where it was dropped.
+    if (!target.manual) return run(() => onSetDays([id], [day]));
+    run(async () => {
+      await onSetDays([id], [day]);
+      await onSetOrder(day, placed);
+    });
+  }
+
+  /** Lets a day card (or the "not on a day" box, with null) take a dropped place. */
+  const dropZone = (day: number | null) =>
+    frozen
+      ? {}
+      : {
+          onDragOver: (e: DragEvent) => {
+            if (!dragging) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+            over(day, null);
+          },
+          onDragLeave: (e: DragEvent<HTMLElement>) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropAt((cur) => (cur?.day === day ? null : cur));
+          },
+          onDrop: (e: DragEvent) => {
+            e.preventDefault();
+            drop(day, null);
+          },
+        };
+
+  /** Makes a place draggable, and a spot to drop another place in front of. */
+  const dragRow = (tpId: string, day: number | null): RowDrag | undefined =>
+    frozen
+      ? undefined
+      : {
+          dragging: dragging === tpId,
+          dropBefore: !!dragging && dragging !== tpId && dropAt?.day === day && dropAt.before === tpId,
+          onDragStart: (e) => {
+            e.dataTransfer.setData("text/plain", tpId);
+            e.dataTransfer.effectAllowed = "move";
+            setDragging(tpId);
+          },
+          onDragEnd: () => {
+            setDragging(null);
+            setDropAt(null);
+          },
+          onDragOver: (e) => {
+            if (!dragging) return;
+            e.preventDefault();
+            e.stopPropagation();
+            e.dataTransfer.dropEffect = "move";
+            over(day, tpId);
+          },
+          onDrop: (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            drop(day, tpId);
+          },
+        };
+  const dayClass = (day: number | null, extra = "") =>
+    `plan-day${extra}${dragging && dropAt?.day === day && dropAt.before === null ? " drop" : ""}`;
 
   return (
     <>
@@ -332,6 +421,12 @@ export function PlanPanel(props: Props) {
             </button>
           ) : null}
         </div>
+        {!locked && shortlist.length ? (
+          <p className="sub plan-howto">
+            Drag a place onto another day to move it, or up and down its day to change the order. On a phone, use its
+            day menu and the arrows.
+          </p>
+        ) : null}
 
         {shortlist.length === 0 ? (
           <div className="empty">No places yet. Add some in the Places tab, then plan the days here.</div>
@@ -345,7 +440,12 @@ export function PlanPanel(props: Props) {
                 run(() => onSetOrder(day, next));
               };
               return (
-                <div key={day} className="plan-day" style={{ borderLeftColor: stops.length ? colour : undefined }}>
+                <div
+                  key={day}
+                  className={dayClass(day)}
+                  style={{ borderLeftColor: stops.length ? colour : undefined }}
+                  {...dropZone(day)}
+                >
                   <div className="plan-day-head">
                     <h3>
                       Day {day}
@@ -378,6 +478,7 @@ export function PlanPanel(props: Props) {
                       dayCount={dayCount}
                       disabled={frozen}
                       onMove={(d) => run(() => onSetDays([tp.id], [d]))}
+                      drag={dragRow(tp.id, day)}
                       onEarlier={stops.length > 1 ? (i > 0 ? () => swap(i, i - 1) : null) : undefined}
                       onLater={stops.length > 1 ? (i < stops.length - 1 ? () => swap(i, i + 1) : null) : undefined}
                     />
@@ -386,10 +487,26 @@ export function PlanPanel(props: Props) {
               );
             })}
             {unplanned.length ? (
-              <div className="plan-day unplanned">
-                <h3>Not on a day yet</h3>
+              <div className={dayClass(null, " unplanned")} {...dropZone(null)}>
+                <div className="plan-day-head">
+                  <h3>Not on a day yet</h3>
+                  {!locked ? (
+                    <button type="button" className="btn" onClick={() => run(onFitLoose)} disabled={frozen}>
+                      Put {unplanned.length === 1 ? "it" : "them"} on days
+                    </button>
+                  ) : null}
+                </div>
+                <p className="sub">Each goes on the day where it adds the least driving. Days already planned stay as they are.</p>
                 {unplanned.map(({ tp, n }) => (
-                  <StopRow key={tp.id} tp={tp} n={n} dayCount={dayCount} disabled={frozen} onMove={(d) => run(() => onSetDays([tp.id], [d]))} />
+                  <StopRow
+                    key={tp.id}
+                    tp={tp}
+                    n={n}
+                    dayCount={dayCount}
+                    disabled={frozen}
+                    onMove={(d) => run(() => onSetDays([tp.id], [d]))}
+                    drag={dragRow(tp.id, null)}
+                  />
                 ))}
               </div>
             ) : null}
@@ -416,9 +533,20 @@ export function PlanPanel(props: Props) {
   );
 }
 
+type RowDrag = {
+  dragging: boolean;
+  /** Another place is being dragged over this one and would land in front of it. */
+  dropBefore: boolean;
+  onDragStart: (e: DragEvent) => void;
+  onDragEnd: () => void;
+  onDragOver: (e: DragEvent) => void;
+  onDrop: (e: DragEvent) => void;
+};
+
 /**
  * One place on a day: its number from the Places list, buttons to visit it earlier or later (left
  * out where order doesn't matter; null when it's already first or last), and which day it's on.
+ * While the plan is open it can be dragged to another day or another spot on its day.
  */
 function StopRow({
   tp,
@@ -426,6 +554,7 @@ function StopRow({
   dayCount,
   disabled,
   onMove,
+  drag,
   onEarlier,
   onLater,
 }: {
@@ -434,13 +563,23 @@ function StopRow({
   dayCount: number;
   disabled: boolean;
   onMove: (day: number | null) => void;
+  drag?: RowDrag;
   onEarlier?: (() => void) | null;
   onLater?: (() => void) | null;
 }) {
   const day = tp.day_no && tp.day_no <= dayCount ? tp.day_no : null;
   const ordered = onEarlier !== undefined;
+  const classes = ["plan-stop", ordered && "ordered", drag?.dragging && "dragging", drag?.dropBefore && "drop-before"];
   return (
-    <div className={ordered ? "plan-stop ordered" : "plan-stop"}>
+    <div
+      className={classes.filter(Boolean).join(" ")}
+      draggable={!!drag}
+      title={drag ? `Drag ${tp.place.name} to another day or spot` : undefined}
+      onDragStart={drag?.onDragStart}
+      onDragEnd={drag?.onDragEnd}
+      onDragOver={drag?.onDragOver}
+      onDrop={drag?.onDrop}
+    >
       <span className="num">{n}</span>
       <div>
         <strong>{tp.place.name}</strong>
