@@ -27,9 +27,13 @@ const CAB_SEATS = 6;
 /** Bigger groups get around in tempo travellers: 12 seats, at about this many times a cab's rate per km. */
 const TEMPO_SEATS = 12;
 const TEMPO_RATE = 1.6;
-/** Self-drive: a normal car for up to five people, 7-seaters (Ertiga or Innova size) for more. */
-const SMALL_CAR = { label: "car", seats: 5, rentPerDay: [2500, 4500] as Range, fuelPerKm: [7, 10] as Range };
-const BIG_CAR = { label: "seven-seater car", seats: 7, rentPerDay: [3500, 6500] as Range, fuelPerKm: [9, 13] as Range };
+/** Self-drive cars, smallest first. Seven- and eight-seaters (Ertiga or Innova size) cost about the same. */
+const CARS: { label: string; seats: number; rentPerDay: Range; fuelPerKm: Range }[] = [
+  { label: "car", seats: 5, rentPerDay: [2500, 4500], fuelPerKm: [7, 10] },
+  { label: "seven-seater car", seats: 7, rentPerDay: [3500, 6500], fuelPerKm: [9, 13] },
+  { label: "eight-seater car", seats: 8, rentPerDay: [3500, 6500], fuelPerKm: [9, 13] },
+];
+const MOST_SEATS = Math.max(...CARS.map((c) => c.seats));
 const TOLL_PER_KM: Range = [1, 1.5];
 
 type Point = { lat: number; lng: number };
@@ -57,10 +61,11 @@ const atLeast = (r: Range, min: Range): Range => [Math.max(r[0], min[0]), Math.m
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const splitText = (people: number) => (people > 1 ? `, split ${people} ways` : "");
 
-/** The self-drive cars the group needs: one normal car for up to five, then as few 7-seaters as fit everyone. */
+/** The self-drive cars the group needs: as few as fit everyone, each the smallest size that will do. */
 export function carsFor(people: number) {
-  const car = people <= SMALL_CAR.seats ? SMALL_CAR : BIG_CAR;
-  return { ...car, count: Math.ceil(people / car.seats) };
+  const count = Math.ceil(people / MOST_SEATS);
+  const each = Math.ceil(people / count);
+  return { ...CARS.find((c) => c.seats >= each)!, count };
 }
 
 /** What the group hires to get around the destination: one cab for up to six, tempo travellers beyond. */
