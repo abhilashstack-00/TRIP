@@ -27,9 +27,9 @@ const CAB_SEATS = 6;
 /** Bigger groups get around in tempo travellers: 12 seats, at about this many times a cab's rate per km. */
 const TEMPO_SEATS = 12;
 const TEMPO_RATE = 1.6;
-const CAR_SEATS = 5;
-const CAR_RENT_PER_DAY: Range = [2500, 4500];
-const FUEL_PER_KM: Range = [7, 10];
+/** Self-drive: a normal car for up to five people, 7-seaters (Ertiga or Innova size) for more. */
+const SMALL_CAR = { label: "car", seats: 5, rentPerDay: [2500, 4500] as Range, fuelPerKm: [7, 10] as Range };
+const BIG_CAR = { label: "seven-seater car", seats: 7, rentPerDay: [3500, 6500] as Range, fuelPerKm: [9, 13] as Range };
 const TOLL_PER_KM: Range = [1, 1.5];
 
 type Point = { lat: number; lng: number };
@@ -57,8 +57,11 @@ const atLeast = (r: Range, min: Range): Range => [Math.max(r[0], min[0]), Math.m
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const splitText = (people: number) => (people > 1 ? `, split ${people} ways` : "");
 
-/** Self-drive cars the group needs, five people to a car. */
-export const carsFor = (people: number) => Math.ceil(people / CAR_SEATS);
+/** The self-drive cars the group needs: one normal car for up to five, then as few 7-seaters as fit everyone. */
+export function carsFor(people: number) {
+  const car = people <= SMALL_CAR.seats ? SMALL_CAR : BIG_CAR;
+  return { ...car, count: Math.ceil(people / car.seats) };
+}
 
 /** What the group hires to get around the destination: one cab for up to six, tempo travellers beyond. */
 export function localRide(tier: BudgetTier, people: number): { label: string; count: number; perKm: Range } {
@@ -85,8 +88,8 @@ export function travelCost(mode: TravelMode, start: Point, main: Point, people: 
     }
     case "car": {
       const cars = carsFor(people);
-      const perCar = add(mul(CAR_RENT_PER_DAY, days), mul(FUEL_PER_KM, road * 2), mul(TOLL_PER_KM, road * 2));
-      return mul(perCar, cars / people);
+      const perCar = add(mul(cars.rentPerDay, days), mul(cars.fuelPerKm, road * 2), mul(TOLL_PER_KM, road * 2));
+      return mul(perCar, cars.count / people);
     }
   }
 }
@@ -94,7 +97,10 @@ export function travelCost(mode: TravelMode, start: Point, main: Point, people: 
 /** What one extra km driven around the destination costs each person. */
 function localPerKm(input: Pick<BudgetInput, "tier" | "travelMode" | "people">): Range {
   const people = Math.max(1, input.people);
-  if (input.travelMode === "car") return mul(FUEL_PER_KM, carsFor(people) / people);
+  if (input.travelMode === "car") {
+    const cars = carsFor(people);
+    return mul(cars.fuelPerKm, cars.count / people);
+  }
   const ride = localRide(input.tier, people);
   return mul(ride.perKm, ride.count / people);
 }
@@ -122,7 +128,7 @@ export function estimate(input: BudgetInput): { total: Range; parts: BudgetPart[
           key: "travel",
           label: "Getting there",
           range: travelCost(input.travelMode, input.start, input.main, people, input.days),
-          note: `${TRAVEL[input.travelMode]}, return, about ${roadKm(input.start, input.main)} km each way${input.travelMode === "car" ? `, ${plural(cars, "car")} (rent, fuel and tolls)${splitText(people)}` : ""}`,
+          note: `${TRAVEL[input.travelMode]}, return, about ${roadKm(input.start, input.main)} km each way${input.travelMode === "car" ? `, ${plural(cars.count, cars.label)} (rent, fuel and tolls)${splitText(people)}` : ""}`,
         };
 
   const parts: BudgetPart[] = [
@@ -139,7 +145,7 @@ export function estimate(input: BudgetInput): { total: Range; parts: BudgetPart[
       label: "Getting around",
       range: mul(localPerKm({ ...input, people }), input.localKm),
       note: input.localKm
-        ? `About ${input.localKm} km between places by ${input.travelMode === "car" ? `your ${cars === 1 ? "car" : `${cars} cars`} (fuel)` : ride.count === 1 ? `${people > 1 ? "shared " : ""}${ride.label}` : `${ride.count} ${ride.label}s`}${splitText(people)}`
+        ? `About ${input.localKm} km between places by ${input.travelMode === "car" ? `your ${cars.count === 1 ? cars.label : `${cars.count} ${cars.label}s`} (fuel)` : ride.count === 1 ? `${people > 1 ? "shared " : ""}${ride.label}` : `${ride.count} ${ride.label}s`}${splitText(people)}`
         : "No driving planned yet",
     },
     {

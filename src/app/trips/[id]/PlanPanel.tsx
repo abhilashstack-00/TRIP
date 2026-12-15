@@ -487,7 +487,7 @@ export function PlanPanel(props: Props) {
         </fieldset>
         <p className="small">
           Rough figures for {people} {people === 1 ? "person" : "people"} over {dayCount} days
-          {datedDays ? "" : " (no trip dates yet, so 3 days is assumed)"}, from typical {TIERS[settings.tier].label.toLowerCase()} prices. Rooms, cars and cabs are counted for the whole group and split evenly; past six people the group gets around in 12-seat tempo travellers. Not live fares.
+          {datedDays ? "" : " (no trip dates yet, so 3 days is assumed)"}, from typical {TIERS[settings.tier].label.toLowerCase()} prices. Rooms, cars and cabs are counted for the whole group and split evenly. Self-drive is one car for up to five people and seven-seaters beyond; hired rides are one cab for up to six and 12-seat tempo travellers beyond. Not live fares.
         </p>
       </section>
 
