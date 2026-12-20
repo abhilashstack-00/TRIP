@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { PlaceReviews } from "@/components/PlaceReviews";
 import { PlaceSearch } from "@/components/PlaceSearch";
 import type { GemArea, Spot } from "@/components/TripMap";
 import { driveTime, roadKm, straightKm } from "@/lib/geo";
 import { GEM_GROUPS, filterGems, type GemFilter } from "@/lib/gems";
-import { searchUrl } from "@/lib/gmaps";
 import { EXPLORE_KINDS, NEARBY_RADII, SIGHT_RADII, type ExploreKind } from "@/lib/placekinds";
 import { errorText } from "@/lib/supabase";
 import type { Gem, NearbySpot, Place } from "@/lib/types";
@@ -76,6 +76,8 @@ export function ExplorePanel(props: Props) {
   const { gems, shownGems, spots, onTrip, onAddGem, onAddNearby, taken, onAddByName } = props;
   const [adding, setAdding] = useState<string | null>(null);
   const [failed, setFailed] = useState<{ id: string; text: string } | null>(null);
+  /** The place whose reviews are open. One at a time, since each opens a Google map. */
+  const [reviewed, setReviewed] = useState<string | null>(null);
 
   const picked = centres.findIndex((c) => same(c, area));
   const options = picked >= 0 ? centres : [...centres, area];
@@ -115,6 +117,21 @@ export function ExplorePanel(props: Props) {
       ) : null}
     </div>
   );
+
+  const reviewsButton = (id: string, name: string) => {
+    const open = reviewed === id;
+    return (
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={`reviews-${id}`}
+        aria-label={`${open ? "Hide reviews" : "Reviews"} of ${name}`}
+        onClick={() => setReviewed(open ? null : id)}
+      >
+        {open ? "Hide reviews" : "Reviews"}
+      </button>
+    );
+  };
 
   return (
     <>
@@ -195,7 +212,7 @@ export function ExplorePanel(props: Props) {
           <p className="hint">
             Well-known spots within {area.radiusKm} km of {area.name} in a straight line (by road it&apos;s further).{" "}
             <b>Buzz</b> (1 to 100) is how much people read about a place on Wikipedia over the last 60 days, plus how
-            many languages cover it. Tap a blue dot on the map, or tap anywhere on the map to look around another spot.
+            many languages cover it. Tap <b>Reviews</b> for a place&apos;s Google rating. Tap a blue dot on the map, or tap anywhere on the map to look around another spot.
           </p>
           {gems.readsMissing ? (
             <div className="notice">
@@ -209,7 +226,7 @@ export function ExplorePanel(props: Props) {
       ) : (
         <p className="hint">
           {KIND_HINTS[kind].what} within {area.radiusKm} km of {area.name}, nearest first. {KIND_HINTS[kind].plan}{" "}
-          OpenStreetMap has no ratings or prices, so check the reviews on Google Maps. Missing one? Add it by name above.
+          Tap <b>Reviews</b> for a place&apos;s Google rating. Missing one? Add it by name above.
         </p>
       )}
 
@@ -253,6 +270,7 @@ export function ExplorePanel(props: Props) {
                       {gem.reads60d !== null ? ` · ${gem.reads60d.toLocaleString("en-IN")} Wikipedia reads in 60 days` : ""}
                     </div>
                     <div className="links">
+                      {reviewsButton(gem.id, gem.name)}
                       {buzzLinks(gem, region).map((l) => (
                         <a key={l.label} href={l.href} target="_blank" rel="noopener noreferrer">
                           {l.label}
@@ -264,6 +282,7 @@ export function ExplorePanel(props: Props) {
                     {km} km
                     <div className="sub">about {driveTime(km, hilly)}</div>
                   </div>
+                  {reviewed === gem.id ? <PlaceReviews id={`reviews-${gem.id}`} spot={gem} near={[]} /> : null}
                   {addButton(gem.id, onTrip({ ...gem, wikidataId: gem.id }), () => onAddGem(gem))}
                 </article>
               );
@@ -285,13 +304,7 @@ export function ExplorePanel(props: Props) {
                     </div>
                     {details.length ? <div className="sub">{details.join(" · ")}</div> : null}
                     <div className="links">
-                      <a
-                        href={searchUrl(spot.name, [spot.locality, spot.district ?? spot.state])}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        Reviews on Google Maps
-                      </a>
+                      {reviewsButton(spot.id, spot.name)}
                       {spot.website ? (
                         <a href={spot.website} target="_blank" rel="noopener noreferrer">
                           Website
@@ -304,6 +317,9 @@ export function ExplorePanel(props: Props) {
                     {near.km}
                     <div className="sub">{near.away}</div>
                   </div>
+                  {reviewed === spot.id ? (
+                    <PlaceReviews id={`reviews-${spot.id}`} spot={spot} near={[spot.locality, spot.district ?? spot.state]} />
+                  ) : null}
                   {addButton(spot.id, onTrip(spot), () => onAddNearby(spot))}
                 </article>
               );
@@ -311,7 +327,7 @@ export function ExplorePanel(props: Props) {
 
       <p className="small">
         {kind === "sights"
-          ? "Places and read counts come from Wikidata and Wikipedia. The Instagram, YouTube and Reddit links open a search there so you can see what people post."
+          ? "Places, read counts and Buzz come from Wikidata and Wikipedia, not from Google. The Instagram, YouTube and Reddit links open a search there so you can see what people post."
           : "Hotels, cafes and restaurants come from OpenStreetMap, which volunteers keep up, so some are missing or out of date."}
       </p>
     </>

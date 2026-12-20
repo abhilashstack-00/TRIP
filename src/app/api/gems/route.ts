@@ -12,7 +12,7 @@ import { km, wikidataPlaces, type Candidate } from "@/lib/wikidata";
 //    many language editions of Wikipedia cover it.
 //
 // Both are free and need no API key. Results are cached for a day per area.
-// YouTube and Reddit buzz can be layered on later; they need API keys.
+// YouTube's numbers are shown separately (lib/talk-server.ts): its rules don't allow mixing them into a score.
 
 const RADII = [20, 40, 70, 100];
 

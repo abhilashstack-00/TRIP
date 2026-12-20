@@ -56,6 +56,17 @@ export type NearbySpot = {
   phone: string | null;
 };
 
+/** A YouTube video about a place, with YouTube's own numbers (null when the channel hides them). */
+export type TalkVideo = {
+  id: string;
+  title: string;
+  channel: string;
+  publishedAt: string;
+  views: number | null;
+  likes: number | null;
+  comments: number | null;
+};
+
 export type Trip = {
   id: string;
   name: string;

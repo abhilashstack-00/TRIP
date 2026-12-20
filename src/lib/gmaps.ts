@@ -1,5 +1,5 @@
-// Links that open Google Maps with driving directions. They need no key or account: on a phone with
-// the Google Maps app they open the app, otherwise the Google Maps website.
+// Google Maps links: directions, a search for a place, and the map box shown inside our page. None needs a
+// key or account. On a phone with the Google Maps app the links open the app, otherwise the website.
 
 type Point = { lat: number; lng: number };
 
@@ -20,8 +20,20 @@ export function directionsUrl(stops: Point[]): string {
   return `https://www.google.com/maps/dir/?${params}`;
 }
 
+const named = (name: string, near: (string | null)[]) => [name, ...near].filter(Boolean).join(", ");
+
 /** A Google Maps search for a named place, where its reviews, photos and prices are. */
 export function searchUrl(name: string, near: (string | null)[]): string {
-  const query = [name, ...near].filter(Boolean).join(", ");
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(named(name, near))}`;
+}
+
+/**
+ * Google's own map of a place to show in an iframe, with a card of its stars and number of reviews.
+ * It leads to the same box as "Embed a map" in Google Maps, but Google doesn't document building the link
+ * like this, so it could change. The area and the centre help Google pick the right place of that name;
+ * when several still fit it shows a pin for each, and tapping one opens its card.
+ */
+export function mapBoxUrl(place: Point & { name: string }, near: (string | null)[]): string {
+  const params = new URLSearchParams({ q: named(place.name, near), ll: at(place), z: "15", hl: "en", output: "embed" });
+  return `https://www.google.com/maps?${params}`;
 }

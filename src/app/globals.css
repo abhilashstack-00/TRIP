@@ -471,6 +471,14 @@ a {
   align-items: center;
   min-height: 32px;
 }
+.links button {
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--gem);
+}
 .gem-bar {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
@@ -1152,7 +1160,7 @@ a {
   /* Name on its own line; order buttons and the day picker underneath. */
   .plan-stop.ordered {
     grid-template-columns: 32px minmax(0, 1fr) auto;
-    grid-template-areas: "num name name" "num order day";
+    grid-template-areas: "num name name" "num order day" "reviews reviews reviews";
   }
   .plan-stop.ordered > .num {
     grid-area: num;
@@ -1160,6 +1168,9 @@ a {
   }
   .plan-stop.ordered > div:not(.plan-order) {
     grid-area: name;
+  }
+  .plan-stop.ordered > div.reviews {
+    grid-area: reviews;
   }
   .plan-stop.ordered > .plan-order {
     grid-area: order;
@@ -1292,10 +1303,61 @@ a {
   text-underline-offset: 3px;
   cursor: pointer;
 }
-.plan-links button {
+.plan-links button.danger {
   color: var(--bad);
 }
 .plan-links button:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+/* Reviews under a place: Google's map box with its stars, then YouTube videos. */
+.reviews {
+  grid-column: 1 / -1;
+  max-width: 560px;
+  margin: 4px 0 8px;
+  font-size: 14px;
+  color: var(--mute);
+}
+.reviews p {
+  margin: 6px 0 0;
+}
+.map-box {
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--soft);
+}
+.map-box iframe {
+  max-width: none;
+  border: 0;
+  transform-origin: 0 0;
+}
+.linkish {
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  color: var(--gem);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.talk {
+  margin: 4px 0 8px;
+  padding: 0;
+  list-style: none;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.talk li {
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.talk li:first-child {
+  border-top: 0;
+}
+.talk .sub {
+  font-size: 14px;
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type DragEvent, type FormEvent } from "react";
+import { PlaceReviews } from "@/components/PlaceReviews";
 import { estimate, money, placeCost, roundRupees, TIERS, TRAVEL, withOwnCosts, type Range } from "@/lib/budget";
 import { autoPlan, type DayPlan } from "@/lib/dayplan";
 import { directionsUrl } from "@/lib/gmaps";
@@ -726,6 +727,7 @@ function StopRow({
 }) {
   const day = tp.day_no && tp.day_no <= dayCount ? tp.day_no : null;
   const ordered = onEarlier !== undefined;
+  const [reviews, setReviews] = useState(false);
   const classes = ["plan-stop", ordered && "ordered", drag?.dragging && "dragging", drag?.line && `drop-${drag.line}`];
   return (
     <div
@@ -764,8 +766,19 @@ function StopRow({
           <a href={directionsUrl([tp.place])} target="_blank" rel="noopener noreferrer" aria-label={`Directions to ${tp.place.name} in Google Maps`}>
             Directions
           </a>
+          {tp.place.type === "Pinned spot" ? null : (
+            <button
+              type="button"
+              aria-expanded={reviews}
+              aria-controls={`plan-reviews-${tp.id}`}
+              aria-label={`${reviews ? "Hide reviews" : "Reviews"} of ${tp.place.name}`}
+              onClick={() => setReviews(!reviews)}
+            >
+              {reviews ? "Hide reviews" : "Reviews"}
+            </button>
+          )}
           {onRemove ? (
-            <button type="button" onClick={onRemove} disabled={disabled} aria-label={`Remove ${tp.place.name} from the trip`}>
+            <button type="button" className="danger" onClick={onRemove} disabled={disabled} aria-label={`Remove ${tp.place.name} from the trip`}>
               Remove
             </button>
           ) : null}
@@ -794,6 +807,9 @@ function StopRow({
           </option>
         ))}
       </select>
+      {reviews ? (
+        <PlaceReviews id={`plan-reviews-${tp.id}`} spot={tp.place} near={[tp.place.district, tp.place.state]} />
+      ) : null}
     </div>
   );
 }

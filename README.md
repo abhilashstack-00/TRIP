@@ -71,6 +71,13 @@ The site runs on **Vercel** and the database on **Supabase**, both on free plans
 
 The map's road routes come from `/api/road` (see `src/lib/roads-server.ts`), which only signed-in people can call. It asks **OpenRouteService** by HeiGIT first when `ORS_API_KEY` is set (free plan from [openrouteservice.org](https://openrouteservice.org): sign up, then create a token in the dashboard; about 2,000 routes a day), and the public **OSRM** server otherwise or when that fails. Both are free and use OpenStreetMap roads. Every road is saved in the `route_legs` table the first time any map needs it, so each pair of places is only asked for once, ever; new legs are fetched one at a time, about 1.6 seconds apart. Auto order and "Plan days for me" still compare places by straight-line distance.
 
+### Ratings
+
+**Reviews** on an Explore card or a place in the plan opens two things under it. Nothing is asked of Google or YouTube until someone taps it.
+
+- **Google's stars** (`mapBoxUrl` in `src/lib/gmaps.ts`, `GoogleMapBox` in `src/components/PlaceReviews.tsx`): Google's own map box in an iframe, with a card of the place's rating and number of reviews. It's free and needs no key. When several places match the name, Google shows a pin for each and the card opens when you tap one. Google shows the card only on a map at least 400 × 400 pixels, so on a phone the box is drawn at that size and shrunk to fit. The app can't read, save or sort by the rating. Google documents embedding a map you pick by hand, but not building the link the way the app does, so this could stop working; the official ways (Maps Embed API, Places UI Kit) need a key from an account with billing turned on.
+- **What people post** (`YOUTUBE_API_KEY`, optional and server only, see `src/lib/talk-server.ts`): up to five YouTube videos that name the place, with YouTube's own views, likes and comments. Free: enable *YouTube Data API v3* in a Google Cloud project, make a key limited to it, add it in Vercel → the project → Settings → Environment Variables, then redeploy. The free plan allows 100 searches a day, so the answer is kept for a week for everyone. YouTube's rules don't allow mixing its numbers into a score of our own, so Buzz stays Wikipedia-only.
+
 Every push to `master` redeploys the site.
 
 Supabase's free plan pauses a project after about a week with no activity. A daily Vercel cron job (`vercel.json`) calls `/api/keep-awake` so the database stays awake while the group is quiet.
@@ -96,8 +103,8 @@ To reset the local database (re-run migrations and the seed): `npx supabase db r
 ## Before going live
 
 - **Sign-in** is deliberately simple: five accounts for one friend group, all with the PIN 1234. The PIN is in this public repo, so anyone with the site link could sign in as a friend; the migration shows how to change a PIN if that ever matters. Phone OTP sign-in would need an SMS provider (Twilio, MSG91 and similar).
-- **Place search** and Explore's stays, cafes and restaurants use OpenStreetMap's Nominatim, which needs no key but only allows light use (stays make three searches a second apart, cached for a day per area). OpenStreetMap has no ratings or prices and misses some places. Swap it for Google Places or Ola Maps, as the design doc plans.
-- **Explore's sights** use the free Wikidata query service and Wikipedia's page-view counts, cached for a day per area. Both ask for light, polite use; at real traffic, precompute gems per destination instead of on demand. YouTube and Reddit counts could be added with their APIs (each needs a key); Instagram has no public API for this, so the app links to a search there instead.
+- **Place search** and Explore's stays, cafes and restaurants use OpenStreetMap's Nominatim, which needs no key but only allows light use (stays make three searches a second apart, cached for a day per area). OpenStreetMap has no ratings or prices and misses some places (see "Ratings" for Google's stars). Swap it for Google Places or Ola Maps, as the design doc plans.
+- **Explore's sights** use the free Wikidata query service and Wikipedia's page-view counts, cached for a day per area. Both ask for light, polite use; at real traffic, precompute gems per destination instead of on demand. Instagram has no public API for what people post about a place and Reddit's needs its approval, so the app links to a search on each instead.
 - **Map tiles** come from tile.openstreetmap.org, also for light use only. Switch to a keyed tile provider.
 - **Distances**: road km on the map, the day cards and the budget come from the routing services above. The public OSRM server is meant for light use only (about one request a second, no heavy use), so add the OpenRouteService key before real traffic. Distances from the main destination on place cards are still straight-line × 1.4, and drive times use 28 km/h in the hills or 40 km/h on the plains.
 - All prices, fees and hype scores in the seed are rough samples.
