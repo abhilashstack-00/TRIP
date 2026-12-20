@@ -1220,6 +1220,34 @@ a {
   min-height: 40px;
   font-size: 15px;
 }
+.plan-gmaps {
+  margin-top: 20px;
+}
+.plan-gmaps h2 {
+  font-size: 18px;
+  margin-bottom: 10px;
+}
+.plan-gmaps > .ghost {
+  margin: 0 8px 8px 0;
+}
+.plan-gmaps summary {
+  min-height: 40px;
+  padding: 8px 0;
+  color: var(--gem);
+  font-weight: 600;
+  cursor: pointer;
+}
+.plan-gmaps details p {
+  margin: 0 0 8px;
+}
+.plan-gmaps ol {
+  list-style: decimal;
+  margin: 0 0 10px;
+  padding-left: 24px;
+}
+.plan-gmaps li {
+  padding: 4px 0;
+}
 .legend.days a {
   display: inline-flex;
   align-items: center;

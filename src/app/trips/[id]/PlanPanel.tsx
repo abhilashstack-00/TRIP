@@ -7,12 +7,14 @@ import { autoPlan, type DayPlan } from "@/lib/dayplan";
 import { directionsUrl } from "@/lib/gmaps";
 import { dateRange, inr, tripDayDate, tripDays } from "@/lib/format";
 import { driveTime, roadKm } from "@/lib/geo";
+import type { Leg } from "@/lib/kml";
 import { isStay } from "@/lib/placekinds";
 import { api } from "@/lib/places";
 import { postLinks } from "@/lib/posts";
 import { clockText, DAY_START_CHOICES, durationText, timeRange, type DayTimeline, type Gap, type Visit } from "@/lib/timeline";
 import type { BudgetPartKey, BudgetTier, FoundPlace, OwnCost, Place, TravelMode, Trip, TripPlace } from "@/lib/types";
 import { BudgetLines } from "./BudgetLines";
+import { TripInGoogleMaps } from "./TripInGoogleMaps";
 
 export type BudgetSettings = {
   tier: BudgetTier;
@@ -50,8 +52,8 @@ type Props = {
 };
 
 type Numbered = { tp: TripPlace; n: number };
-type TimedPlan = Omit<DayPlan<Numbered>, "days"> & {
-  days: (DayPlan<Numbered>["days"][number] & { timeline: DayTimeline | null })[];
+export type TimedPlan = Omit<DayPlan<Numbered>, "days"> & {
+  days: (DayPlan<Numbered>["days"][number] & { timeline: DayTimeline | null; legs: Leg[] })[];
 };
 
 // The starting city is looked up once per name and shared by every trip that uses it.
@@ -640,6 +642,8 @@ export function PlanPanel(props: Props) {
           </p>
         ) : null}
       </section>
+
+      {shortlist.length ? <TripInGoogleMaps trip={trip} plan={plan} /> : null}
 
       {/* Share and lock */}
       <section className="plan-actions">

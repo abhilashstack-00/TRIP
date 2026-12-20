@@ -20,6 +20,24 @@ export function directionsUrl(stops: Point[]): string {
   return `https://www.google.com/maps/dir/?${params}`;
 }
 
+/**
+ * The whole trip as a Google Maps route through `places` in order, from the first to the last. A link
+ * takes 11 places, so a longer trip gets more links, each starting where the one before ended.
+ * Well-known places go by name, so Google shows them by name; hotels, cafes and pinned spots go by their
+ * exact position, since another place could share their name. (Directions for a day always use positions.)
+ */
+export function tripUrls(places: (Point & { name: string; wikidata_id: string | null })[]): string[] {
+  const stops = places.map((p) => (p.wikidata_id ? `${p.name.replace(/\|/g, " ")}, India` : at(p)));
+  const urls: string[] = [];
+  for (let i = 0; i < stops.length - 1; i += MOST_STOPS) {
+    const part = stops.slice(i, i + MOST_STOPS + 1);
+    const params = new URLSearchParams({ api: "1", travelmode: "driving", origin: part[0], destination: part[part.length - 1] });
+    if (part.length > 2) params.set("waypoints", part.slice(1, -1).join("|"));
+    urls.push(`https://www.google.com/maps/dir/?${params}`);
+  }
+  return urls;
+}
+
 const named = (name: string, near: (string | null)[]) => [name, ...near].filter(Boolean).join(", ");
 
 /** A Google Maps search for a named place, where its reviews, photos and prices are. */

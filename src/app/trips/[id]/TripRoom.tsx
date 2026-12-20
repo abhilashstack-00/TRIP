@@ -26,6 +26,7 @@ import { ChatPanel } from "./ChatPanel";
 import { ExplorePanel } from "./ExplorePanel";
 import { PlanPanel, type BudgetSettings } from "./PlanPanel";
 import { InviteBar } from "./InviteBar";
+import { WholeTripLinks } from "./TripInGoogleMaps";
 
 const LOCKED = "The plan is locked. Ask the admin to unlock it first.";
 
@@ -676,7 +677,9 @@ export function TripRoom({ id }: { id: string }) {
                 >
                   Open Day {shownDay} in Google Maps
                 </a>
-              ) : null}
+              ) : (
+                <WholeTripLinks plan={plan} />
+              )}
             </div>
           ) : null}
         </aside>
