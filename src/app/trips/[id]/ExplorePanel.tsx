@@ -7,6 +7,7 @@ import type { GemArea, Spot } from "@/components/TripMap";
 import { driveTime, roadKm, straightKm } from "@/lib/geo";
 import { GEM_GROUPS, filterGems, type GemFilter } from "@/lib/gems";
 import { EXPLORE_KINDS, NEARBY_RADII, SIGHT_RADII, type ExploreKind } from "@/lib/placekinds";
+import { postLinks, searchWords } from "@/lib/posts";
 import { errorText } from "@/lib/supabase";
 import type { Gem, NearbySpot, Place } from "@/lib/types";
 
@@ -50,14 +51,11 @@ function nearText(from: Spot, to: Spot, hilly: boolean) {
 
 const same = (a: Spot, b: Spot) => Math.abs(a.lat - b.lat) < 1e-4 && Math.abs(a.lng - b.lng) < 1e-4;
 
-/** Links that open a search on each site, so the group can see what people post about a place. */
-function buzzLinks(gem: Gem, region: string) {
-  const q = encodeURIComponent(`${gem.name} ${region}`);
-  const tag = gem.name.split(",")[0].toLowerCase().replace(/[^a-z0-9]/g, "");
+/** Where to read and watch more about a sight. */
+function buzzLinks(gem: Gem, main: Place) {
   return [
-    { label: "Instagram", href: `https://www.instagram.com/explore/tags/${tag}/` },
-    { label: "YouTube", href: `https://www.youtube.com/results?search_query=${q}` },
-    { label: "Reddit", href: `https://www.reddit.com/search/?q=${q}` },
+    ...postLinks(gem, main),
+    { label: "Reddit", href: `https://www.reddit.com/search/?q=${encodeURIComponent(searchWords(gem, main))}` },
     ...(gem.wikiUrl ? [{ label: "Wikipedia", href: gem.wikiUrl }] : []),
   ];
 }
@@ -81,7 +79,6 @@ export function ExplorePanel(props: Props) {
 
   const picked = centres.findIndex((c) => same(c, area));
   const options = picked >= 0 ? centres : [...centres, area];
-  const region = main.state ?? main.name;
   const radii: readonly number[] = kind === "sights" ? SIGHT_RADII : NEARBY_RADII;
   const label = EXPLORE_KINDS.find((k) => k.id === kind)!.label;
   const state: Loaded = kind === "sights" ? gems : spots;
@@ -271,7 +268,7 @@ export function ExplorePanel(props: Props) {
                     </div>
                     <div className="links">
                       {reviewsButton(gem.id, gem.name)}
-                      {buzzLinks(gem, region).map((l) => (
+                      {buzzLinks(gem, main).map((l) => (
                         <a key={l.label} href={l.href} target="_blank" rel="noopener noreferrer">
                           {l.label}
                         </a>
@@ -305,6 +302,11 @@ export function ExplorePanel(props: Props) {
                     {details.length ? <div className="sub">{details.join(" · ")}</div> : null}
                     <div className="links">
                       {reviewsButton(spot.id, spot.name)}
+                      {postLinks(spot, main).map((l) => (
+                        <a key={l.label} href={l.href} target="_blank" rel="noopener noreferrer">
+                          {l.label}
+                        </a>
+                      ))}
                       {spot.website ? (
                         <a href={spot.website} target="_blank" rel="noopener noreferrer">
                           Website
@@ -328,7 +330,7 @@ export function ExplorePanel(props: Props) {
       <p className="small">
         {kind === "sights"
           ? "Places, read counts and Buzz come from Wikidata and Wikipedia, not from Google. The Instagram, YouTube and Reddit links open a search there so you can see what people post."
-          : "Hotels, cafes and restaurants come from OpenStreetMap, which volunteers keep up, so some are missing or out of date."}
+          : "Hotels, cafes and restaurants come from OpenStreetMap, which volunteers keep up, so some are missing or out of date. The Instagram and YouTube links open a search there; Instagram may ask you to sign in."}
       </p>
     </>
   );

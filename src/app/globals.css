@@ -1158,24 +1158,25 @@ a {
 }
 @media (max-width: 600px) {
   /* Name on its own line; order buttons and the day picker underneath. */
+  .plan-stop,
   .plan-stop.ordered {
     grid-template-columns: 32px minmax(0, 1fr) auto;
     grid-template-areas: "num name name" "num order day" "reviews reviews reviews";
   }
-  .plan-stop.ordered > .num {
+  .plan-stop > .num {
     grid-area: num;
     align-self: start;
   }
-  .plan-stop.ordered > div:not(.plan-order) {
+  .plan-stop > div:not(.plan-order) {
     grid-area: name;
   }
-  .plan-stop.ordered > div.reviews {
+  .plan-stop > div.reviews {
     grid-area: reviews;
   }
-  .plan-stop.ordered > .plan-order {
+  .plan-stop > .plan-order {
     grid-area: order;
   }
-  .plan-stop.ordered > select {
+  .plan-stop > select {
     grid-area: day;
   }
 }

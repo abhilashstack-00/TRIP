@@ -9,8 +9,9 @@ import { dateRange, inr, tripDayDate, tripDays } from "@/lib/format";
 import { driveTime, roadKm } from "@/lib/geo";
 import { isStay } from "@/lib/placekinds";
 import { api } from "@/lib/places";
+import { postLinks } from "@/lib/posts";
 import { clockText, DAY_START_CHOICES, durationText, timeRange, type DayTimeline, type Gap, type Visit } from "@/lib/timeline";
-import type { BudgetPartKey, BudgetTier, FoundPlace, OwnCost, TravelMode, Trip, TripPlace } from "@/lib/types";
+import type { BudgetPartKey, BudgetTier, FoundPlace, OwnCost, Place, TravelMode, Trip, TripPlace } from "@/lib/types";
 import { BudgetLines } from "./BudgetLines";
 
 export type BudgetSettings = {
@@ -577,6 +578,7 @@ export function PlanPanel(props: Props) {
                       {timeline?.before[i].map((gap) => <GapLine key={`${gap.kind}:${gap.start}`} gap={gap} />)}
                       <StopRow
                         tp={tp}
+                        main={main}
                         n={n}
                         dayCount={dayCount}
                         disabled={frozen}
@@ -618,6 +620,7 @@ export function PlanPanel(props: Props) {
                   <StopRow
                     key={tp.id}
                     tp={tp}
+                    main={main}
                     n={n}
                     dayCount={dayCount}
                     disabled={frozen}
@@ -695,11 +698,12 @@ type RowDrag = {
 /**
  * One place on a day: its number from the map, buttons to visit it earlier or later (left out where
  * order doesn't matter; null when it's already first or last), which day it's on, and links for
- * directions and to remove it. While the plan is open it can be dragged to another day or another
+ * directions, reviews, what people post, and to remove it. While the plan is open it can be dragged to another day or another
  * spot on its day.
  */
 function StopRow({
   tp,
+  main,
   n,
   dayCount,
   disabled,
@@ -712,6 +716,7 @@ function StopRow({
   onRemove,
 }: {
   tp: TripPlace;
+  main: Place;
   n: number;
   dayCount: number;
   disabled: boolean;
@@ -767,15 +772,22 @@ function StopRow({
             Directions
           </a>
           {tp.place.type === "Pinned spot" ? null : (
-            <button
-              type="button"
-              aria-expanded={reviews}
-              aria-controls={`plan-reviews-${tp.id}`}
-              aria-label={`${reviews ? "Hide reviews" : "Reviews"} of ${tp.place.name}`}
-              onClick={() => setReviews(!reviews)}
-            >
-              {reviews ? "Hide reviews" : "Reviews"}
-            </button>
+            <>
+              <button
+                type="button"
+                aria-expanded={reviews}
+                aria-controls={`plan-reviews-${tp.id}`}
+                aria-label={`${reviews ? "Hide reviews" : "Reviews"} of ${tp.place.name}`}
+                onClick={() => setReviews(!reviews)}
+              >
+                {reviews ? "Hide reviews" : "Reviews"}
+              </button>
+              {postLinks(tp.place, main).map((l) => (
+                <a key={l.label} href={l.href} target="_blank" rel="noopener noreferrer" aria-label={`${tp.place.name} on ${l.label}`}>
+                  {l.label}
+                </a>
+              ))}
+            </>
           )}
           {onRemove ? (
             <button type="button" className="danger" onClick={onRemove} disabled={disabled} aria-label={`Remove ${tp.place.name} from the trip`}>
