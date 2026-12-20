@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Hind, Unbounded } from "next/font/google";
+import gang from "@/images/captain-gang.jpg";
 import "leaflet/dist/leaflet.css";
 import "./globals.css";
 
@@ -16,9 +17,16 @@ const hind = Hind({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://kk-squad.vercel.app"),
   title: "KK Squad",
   description:
     "Plan one trip inside India with your friends: chat, add places, plan the days and keep the budget in check.",
+  // The picture WhatsApp and other apps show above a shared link.
+  openGraph: {
+    type: "website",
+    siteName: "KK Squad",
+    images: [{ url: gang.src, width: gang.width, height: gang.height, alt: "The captain running with the whole gang behind" }],
+  },
 };
 
 export const viewport: Viewport = {

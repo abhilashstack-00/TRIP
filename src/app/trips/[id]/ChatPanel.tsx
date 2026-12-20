@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { flagColor } from "@/components/Flags";
+import { CaptainBadge, isCaptain } from "@/components/Captain";
+import { nameColor } from "@/components/Flags";
 import { clock } from "@/lib/format";
 import { roadKm } from "@/lib/geo";
 import { errorText } from "@/lib/supabase";
@@ -74,7 +75,8 @@ export function ChatPanel({ meId, messages, people, numbered, main, onSend, onOp
           const card = m.trip_place_id ? byTripPlace.get(m.trip_place_id) : undefined;
           return (
             <div key={m.id} className={`msg${m.user_id === meId ? " me" : ""}`}>
-              <div className="n" style={{ color: who ? flagColor(who.index) : "var(--mute)" }}>
+              <div className="n" style={{ color: who ? nameColor(who.index) : "var(--mute)" }}>
+                {isCaptain(who?.name) ? <CaptainBadge /> : null}
                 {who?.name ?? "Someone who left"}
               </div>
               {withLinks(m.body)}

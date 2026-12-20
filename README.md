@@ -10,7 +10,8 @@ This is the first slice of the roadmap (weeks 1 to 2):
 
 - **Sign-in for one group of friends**: five accounts named **1** to **5**, all with the PIN 1234. Nobody else can sign up.
 - **Trip rooms**: create a trip (destination, dates, budget cap, start city); you become its admin.
-- **Invites**: copy the link or share it on WhatsApp. Friends join from `/join/<code>`. Up to 8 people per trip.
+- **Invites**: copy the link or share it on WhatsApp. Friends join from `/join/<code>`. Up to 8 people per trip. WhatsApp shows the captain picture above a shared link.
+- **Captain**: friend 2 wears the captain badge on their flag and in the chat (`CAPTAIN` in `src/components/Captain.tsx`). It's only for fun and gives no extra rights. The same picture is on the sign-in and "Nothing here" pages.
 - **Group chat**, live for everyone in the room.
 - **Explore tab**: everything for adding places in one spot.
   - **Add a place by name** at the top: suggestions appear as you type (places friends saved, plus well-known places within 100 km of the trip, typos forgiven), and Enter searches all of India. You can also tap anywhere on the map. Places abroad can't be added.
