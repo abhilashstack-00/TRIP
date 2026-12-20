@@ -73,10 +73,17 @@ export type Trip = {
   room_sharing: number;
   /** People going, for splitting the budget; null counts everyone in the trip room. */
   group_size: number | null;
+  /** The group's own amounts for lines of the budget, used instead of the app's estimate. */
+  own_costs: OwnCosts;
   /** When each day of the plan starts, in minutes after midnight (480 = 8:00 AM). */
   day_start: number;
   main: Place;
 };
+
+export type BudgetPartKey = "travel" | "stay" | "food" | "local" | "entry";
+/** An amount the group typed, in rupees: each person's share, or a total that's split between everyone. */
+export type OwnCost = { amount: number; per: "person" | "group" };
+export type OwnCosts = Partial<Record<BudgetPartKey, OwnCost>>;
 
 export type BudgetTier = "backpacker" | "mid" | "comfort";
 export type TravelMode = "train_sleeper" | "train_3ac" | "bus" | "flight" | "car";

@@ -4,8 +4,9 @@
 // rents, the cabs or tempo travellers it hires. Every part is a range (low to high) because group
 // trips vary a lot. The rates are rough starting figures from general knowledge, not live prices.
 
+import { inr } from "./format";
 import { roadKm, straightKm } from "./geo";
-import type { BudgetTier, TravelMode } from "./types";
+import type { BudgetPartKey, BudgetTier, OwnCost, OwnCosts, TravelMode } from "./types";
 
 export type Range = [number, number];
 
@@ -52,7 +53,9 @@ export type BudgetInput = {
   entryFees: number;
 };
 
-export type BudgetPart = { key: string; label: string; range: Range; note: string };
+export type BudgetPart = { key: BudgetPartKey; label: string; range: Range; note: string };
+/** A line as it counts: the group's own amount when they typed one. `site` is always the app's estimate. */
+export type PricedPart = BudgetPart & { site: Range; own: OwnCost | null };
 
 const mul = (r: Range, k: number): Range => [r[0] * k, r[1] * k];
 const add = (...rs: Range[]): Range => rs.reduce<Range>((s, r) => [s[0] + r[0], s[1] + r[1]], [0, 0]);
@@ -163,8 +166,26 @@ export function estimate(input: BudgetInput): { total: Range; parts: BudgetPart[
   return { total: add(...parts.map((p) => p.range)), parts };
 }
 
+/** Swaps in the group's own amounts, as each person's share, and adds everything up again. */
+export function withOwnCosts(parts: BudgetPart[], own: OwnCosts, people: number): { total: Range; parts: PricedPart[] } {
+  const priced = parts.map((p): PricedPart => {
+    const mine = own[p.key] ?? null;
+    if (!mine) return { ...p, site: p.range, own: null };
+    const each = mine.per === "group" ? mine.amount / Math.max(1, people) : mine.amount;
+    return { ...p, site: p.range, range: [each, each], own: mine };
+  });
+  return { total: add(...priced.map((p) => p.range)), parts: priced };
+}
+
 /** Rounds for display so the figures don't look more exact than they are: ₹10s under ₹1,000, else ₹100s. */
 export function roundRupees(n: number): number {
   const step = Math.abs(n) < 1000 ? 10 : 100;
   return Math.round(n / step) * step;
+}
+
+/** "₹4,100 to ₹6,800" in round figures, or one exact amount when there's no range (an amount someone typed). */
+export function money(r: Range): string {
+  if (r[0] === r[1]) return inr(r[0]);
+  const [low, high] = r.map(roundRupees);
+  return low === high ? inr(low) : `${inr(low)} to ${inr(high)}`;
 }

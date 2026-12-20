@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type DragEvent, type FormEvent } from "react";
-import { estimate, placeCost, roundRupees, TIERS, TRAVEL, type Range } from "@/lib/budget";
+import { estimate, money, placeCost, roundRupees, TIERS, TRAVEL, withOwnCosts, type Range } from "@/lib/budget";
 import { autoPlan, type DayPlan } from "@/lib/dayplan";
 import { directionsUrl } from "@/lib/gmaps";
 import { dateRange, inr, tripDayDate, tripDays } from "@/lib/format";
@@ -9,7 +9,8 @@ import { driveTime, roadKm } from "@/lib/geo";
 import { isStay } from "@/lib/placekinds";
 import { api } from "@/lib/places";
 import { clockText, DAY_START_CHOICES, durationText, timeRange, type DayTimeline, type Gap, type Visit } from "@/lib/timeline";
-import type { BudgetTier, FoundPlace, TravelMode, Trip, TripPlace } from "@/lib/types";
+import type { BudgetPartKey, BudgetTier, FoundPlace, OwnCost, TravelMode, Trip, TripPlace } from "@/lib/types";
+import { BudgetLines } from "./BudgetLines";
 
 export type BudgetSettings = {
   tier: BudgetTier;
@@ -37,6 +38,9 @@ type Props = {
   onSaveBudget: (next: BudgetSettings) => Promise<void>;
   /** How many people the budget is split between; null counts everyone in the trip room. */
   onSetGroupSize: (people: number | null) => Promise<void>;
+  /** Uses the group's own amount for a line of the budget; null goes back to the app's estimate. */
+  onSetOwnCost: (part: BudgetPartKey, own: OwnCost | null) => Promise<void>;
+  onResetOwnCosts: () => Promise<void>;
   /** When each day starts, in minutes after midnight. */
   onSetDayStart: (minutes: number) => Promise<void>;
   onLock: (locked: boolean) => Promise<void>;
@@ -70,10 +74,8 @@ function findCity(name: string): Promise<FoundPlace | null> {
 /** "Flight" → "flight", but "AC sleeper bus" keeps its capitals. */
 const lowerFirst = (s: string) => (/^[A-Z]{2}/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1));
 
-const money = (r: Range) => (roundRupees(r[0]) === roundRupees(r[1]) ? inr(roundRupees(r[0])) : `${inr(roundRupees(r[0]))} to ${inr(roundRupees(r[1]))}`);
-
 export function PlanPanel(props: Props) {
-  const { trip, isAdmin, locked, hilly, memberCount, shortlist, plan, onSetDays, onSetOrder, onFitLoose, onSaveBudget, onSetGroupSize, onSetDayStart, onLock, onRemove } =
+  const { trip, isAdmin, locked, hilly, memberCount, shortlist, plan, onSetDays, onSetOrder, onFitLoose, onSaveBudget, onSetGroupSize, onSetOwnCost, onResetOwnCosts, onSetDayStart, onLock, onRemove } =
     props;
   const main = trip.main;
   const settings: BudgetSettings = {
@@ -126,10 +128,15 @@ export function PlanPanel(props: Props) {
     localKm,
     entryFees: shortlist.reduce((s, { tp }) => s + tp.place.avg_entry_inr, 0),
   };
-  const { total, parts } = estimate(budgetInput);
+  const own = trip.own_costs;
+  const { total, parts } = withOwnCosts(estimate(budgetInput).parts, own, people);
+  /** Every line is an amount the group typed, so there's one exact figure instead of a range. */
+  const exact = total[0] === total[1];
+  const gap = (n: number) => `${exact ? "" : "at least "}${inr(exact ? n : roundRupees(n))}`;
   const groupTotal: Range = [total[0] * people, total[1] * people];
   const cap = settings.cap;
-  const pricey = cap && total[1] > cap
+  // With their own figure for getting around, dropping a place doesn't change the total.
+  const pricey = cap && total[1] > cap && !own.local
     ? shortlist
         .map(({ tp }) => ({ tp, cost: placeCost(budgetInput, main, tp.place) }))
         .filter((x) => x.cost[1] >= 100)
@@ -353,10 +360,10 @@ export function PlanPanel(props: Props) {
             </div>
             <p className={total[1] > cap ? "plan-cap over" : "plan-cap"}>
               {total[0] > cap
-                ? `Over the ${inr(cap)} cap by at least ${inr(roundRupees(total[0] - cap))}.`
+                ? `Over the ${inr(cap)} cap by ${gap(total[0] - cap)}.`
                 : total[1] > cap
                   ? `Could go over the ${inr(cap)} cap by up to ${inr(roundRupees(total[1] - cap))}.`
-                  : `Within the ${inr(cap)} cap, with at least ${inr(roundRupees(cap - total[1]))} to spare.`}
+                  : `Within the ${inr(cap)} cap, with ${gap(cap - total[1])} to spare.`}
             </p>
           </>
         ) : (
@@ -376,17 +383,7 @@ export function PlanPanel(props: Props) {
           </p>
         ) : null}
 
-        <dl className="plan-parts">
-          {parts.map((p) => (
-            <div key={p.key}>
-              <dt>
-                {p.label}
-                <span className="sub">{p.note}</span>
-              </dt>
-              <dd>{p.range[1] ? money(p.range) : "–"}</dd>
-            </div>
-          ))}
-        </dl>
+        <BudgetLines parts={parts} people={people} locked={locked} onSetOwnCost={onSetOwnCost} onResetOwnCosts={onResetOwnCosts} />
 
         <fieldset className="plan-settings" disabled={frozen}>
           <legend className="sr-only">Budget settings</legend>
@@ -487,7 +484,7 @@ export function PlanPanel(props: Props) {
         </fieldset>
         <p className="small">
           Rough figures for {people} {people === 1 ? "person" : "people"} over {dayCount} days
-          {datedDays ? "" : " (no trip dates yet, so 3 days is assumed)"}, from typical {TIERS[settings.tier].label.toLowerCase()} prices. Rooms, cars and cabs are counted for the whole group and split evenly. Self-drive uses as few cars as fit everyone, up to eight people in one; hired rides are one cab for up to six and 12-seat tempo travellers beyond. Not live fares.
+          {datedDays ? "" : " (no trip dates yet, so 3 days is assumed)"}, from typical {TIERS[settings.tier].label.toLowerCase()} prices. Rooms, cars and cabs are counted for the whole group and split evenly. Self-drive uses as few cars as fit everyone, up to eight people in one; hired rides are one cab for up to six and 12-seat tempo travellers beyond. Not live fares, so use Edit to put in your own figure for any line.
         </p>
       </section>
 

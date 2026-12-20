@@ -932,6 +932,55 @@ a {
   white-space: nowrap;
   text-align: right;
 }
+/* A line with the group's own amount, and the small form for typing one. */
+.plan-parts > div {
+  flex-wrap: wrap;
+}
+.plan-parts > div > dt {
+  flex: 1 1 0;
+}
+.plan-parts dd .plan-reset {
+  display: block;
+  margin-left: auto;
+  min-height: 30px;
+  font-size: 14px;
+  font-weight: 400;
+}
+.plan-parts dt .plan-reset {
+  min-height: 30px;
+}
+.plan-parts .own dd:first-of-type {
+  color: var(--acc);
+}
+.plan-parts dd.own-edit,
+.plan-parts dd.own-problem {
+  flex: 1 1 100%;
+  white-space: normal;
+  text-align: left;
+  font-weight: 400;
+}
+.own-edit form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 10px;
+  padding: 4px 0 6px;
+}
+.own-edit .field {
+  flex: 1 1 140px;
+  margin: 0;
+}
+.own-buttons {
+  display: flex;
+  gap: 8px;
+}
+.own-problem {
+  color: var(--bad);
+  font-size: 15px;
+}
+.own-reset {
+  margin: 0 0 16px;
+}
 .plan-settings {
   border: 0;
   margin: 0;

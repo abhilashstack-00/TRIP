@@ -21,7 +21,7 @@ import { EXPLORE_KINDS, type ExploreKind } from "@/lib/placekinds";
 import { api, saveGem, savePlace } from "@/lib/places";
 import { roadFor, useRoads } from "@/lib/roads";
 import { DAY_START_DEFAULT, dayDate, dayTimeline, sunTimes } from "@/lib/timeline";
-import type { FoundPlace, Gem, Member, Message, NearbySpot, Place, PlaceSource, Profile, Trip, TripPlace } from "@/lib/types";
+import type { BudgetPartKey, FoundPlace, Gem, Member, Message, NearbySpot, OwnCost, Place, PlaceSource, Profile, Trip, TripPlace } from "@/lib/types";
 import { ChatPanel } from "./ChatPanel";
 import { ExplorePanel } from "./ExplorePanel";
 import { PlanPanel, type BudgetSettings } from "./PlanPanel";
@@ -316,6 +316,27 @@ export function TripRoom({ id }: { id: string }) {
     }
   }
 
+  /** One line's own amount, or with null the app's estimate again; no line at all resets every line. */
+  async function setOwnCost(part: BudgetPartKey | null, own: OwnCost | null) {
+    setTrip((t) => {
+      if (!t) return t;
+      const own_costs = part ? { ...t.own_costs } : {};
+      if (part && own) own_costs[part] = own;
+      else if (part) delete own_costs[part];
+      return { ...t, own_costs };
+    });
+    const { error } = await supabase().rpc("set_trip_own_cost", {
+      p_trip: id,
+      p_part: part,
+      p_amount: own?.amount ?? null,
+      p_per: own?.per ?? null,
+    });
+    if (error) {
+      await loadTrip();
+      throw new Error(errorText(error));
+    }
+  }
+
   async function saveBudget(next: BudgetSettings) {
     const { error } = await supabase().rpc("set_trip_budget", {
       p_trip: id,
@@ -573,6 +594,8 @@ export function TripRoom({ id }: { id: string }) {
               onFitLoose={() => fitLoose(tripPlaces)}
               onSaveBudget={saveBudget}
               onSetGroupSize={setGroupSize}
+              onSetOwnCost={setOwnCost}
+              onResetOwnCosts={() => setOwnCost(null, null)}
               onSetDayStart={setDayStart}
               onLock={setLocked}
               onRemove={removePlace}
