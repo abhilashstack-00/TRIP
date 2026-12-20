@@ -91,7 +91,7 @@ export type Trip = {
   main: Place;
 };
 
-export type BudgetPartKey = "travel" | "stay" | "food" | "local" | "entry";
+export type BudgetPartKey = "travel" | "stay" | "food" | "entry";
 /** An amount the group typed, in rupees: each person's share, or a total that's split between everyone. */
 export type OwnCost = { amount: number; per: "person" | "group" };
 export type OwnCosts = Partial<Record<BudgetPartKey, OwnCost>>;

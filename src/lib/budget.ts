@@ -1,5 +1,5 @@
 // Per-person trip budget in INR, as the design doc describes:
-//   travel + stay x nights / people per room + food x days + getting around + entry fees.
+//   travel (there and back, and between places) + stay x nights / people per room + food x days + entry fees.
 // Shared costs are worked out for the whole group, then split evenly: the rooms it needs, the cars it
 // rents, the cabs or tempo travellers it hires. Every part is a range (low to high) because group
 // trips vary a lot. The rates are rough starting figures from general knowledge, not live prices.
@@ -119,28 +119,39 @@ export function placeCost(input: Pick<BudgetInput, "tier" | "travelMode" | "peop
   return add(mul(localPerKm(input), km), [place.avg_entry_inr, place.avg_entry_inr]);
 }
 
+/** What the travel line covers: the trip there and back, then the driving between places. */
+function travelNote({ tier, travelMode, start, main, localKm }: BudgetInput, people: number): string {
+  const cars = carsFor(people);
+  const ride = localRide(tier, people);
+  const ownCar = travelMode === "car";
+
+  const there =
+    travelMode && start
+      ? `${TRAVEL[travelMode]}, return, about ${roadKm(start, main)} km each way${ownCar ? `, ${plural(cars.count, cars.label)} (rent, fuel and tolls)` : ""}`
+      : null;
+  const hired = ride.count === 1 ? `${people > 1 ? "shared " : ""}${ride.label}` : plural(ride.count, ride.label);
+  const drivenIn = ownCar ? `your ${cars.count === 1 ? cars.label : plural(cars.count, cars.label)} (fuel)` : hired;
+  const around = localKm ? `${localKm} km between places${there && ownCar ? "" : ` by ${drivenIn}`}` : null;
+
+  // A ticket is each person's own, so only a car or a hired ride is split.
+  const split = ownCar || around ? splitText(people) : "";
+  if (there) return `${there}${around ? `, plus about ${around}` : ""}${split}`;
+  const missing = `The trip there isn't counted yet: ${travelMode ? "add your starting city" : "pick how you're travelling"}`;
+  return around ? `About ${around}${split}. ${missing}` : missing;
+}
+
 export function estimate(input: BudgetInput): { total: Range; parts: BudgetPart[] } {
   const tier = TIERS[input.tier];
   const people = Math.max(1, input.people);
   const nights = Math.max(0, input.days - 1);
   const sharing = Math.max(1, Math.min(input.roomSharing, people));
   const rooms = roomsFor(people, sharing);
-  const cars = carsFor(people);
-  const ride = localRide(input.tier, people);
-
-  const travel: BudgetPart = !input.travelMode
-    ? { key: "travel", label: "Getting there", range: [0, 0], note: "Not counted yet: pick how you're getting there" }
-    : !input.start
-      ? { key: "travel", label: "Getting there", range: [0, 0], note: "Not counted yet: add your starting city" }
-      : {
-          key: "travel",
-          label: "Getting there",
-          range: travelCost(input.travelMode, input.start, input.main, people, input.days),
-          note: `${TRAVEL[input.travelMode]}, return, about ${roadKm(input.start, input.main)} km each way${input.travelMode === "car" ? `, ${plural(cars.count, cars.label)} (rent, fuel and tolls)${splitText(people)}` : ""}`,
-        };
+  const there: Range =
+    input.travelMode && input.start ? travelCost(input.travelMode, input.start, input.main, people, input.days) : [0, 0];
+  const around = mul(localPerKm({ ...input, people }), input.localKm);
 
   const parts: BudgetPart[] = [
-    travel,
+    { key: "travel", label: "Travel", range: add(there, around), note: travelNote(input, people) },
     {
       key: "stay",
       label: "Stay",
@@ -148,14 +159,6 @@ export function estimate(input: BudgetInput): { total: Range; parts: BudgetPart[
       note: `${plural(nights, "night")}, ${people === 1 ? "1 room" : `${plural(rooms, "room")} (${sharing} per room)`}, ${tier.label.toLowerCase()}`,
     },
     { key: "food", label: "Food", range: mul(tier.food, input.days), note: `${input.days} ${input.days === 1 ? "day" : "days"}` },
-    {
-      key: "local",
-      label: "Getting around",
-      range: mul(localPerKm({ ...input, people }), input.localKm),
-      note: input.localKm
-        ? `About ${input.localKm} km between places by ${input.travelMode === "car" ? `your ${cars.count === 1 ? cars.label : `${cars.count} ${cars.label}s`} (fuel)` : ride.count === 1 ? `${people > 1 ? "shared " : ""}${ride.label}` : `${ride.count} ${ride.label}s`}${splitText(people)}`
-        : "No driving planned yet",
-    },
     {
       key: "entry",
       label: "Entry fees",

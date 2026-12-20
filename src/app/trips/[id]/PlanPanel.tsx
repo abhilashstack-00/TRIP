@@ -136,8 +136,8 @@ export function PlanPanel(props: Props) {
   const gap = (n: number) => `${exact ? "" : "at least "}${inr(exact ? n : roundRupees(n))}`;
   const groupTotal: Range = [total[0] * people, total[1] * people];
   const cap = settings.cap;
-  // With their own figure for getting around, dropping a place doesn't change the total.
-  const pricey = cap && total[1] > cap && !own.local
+  // With their own figure for travel, dropping a place doesn't change the total.
+  const pricey = cap && total[1] > cap && !own.travel
     ? shortlist
         .map(({ tp }) => ({ tp, cost: placeCost(budgetInput, main, tp.place) }))
         .filter((x) => x.cost[1] >= 100)
@@ -437,7 +437,7 @@ export function PlanPanel(props: Props) {
           </div>
           <div className="plan-row">
             <label className="field">
-              Getting there
+              Travelling by
               <select
                 value={settings.travelMode ?? ""}
                 onChange={(e) => save({ travelMode: (e.target.value || null) as TravelMode | null })}
