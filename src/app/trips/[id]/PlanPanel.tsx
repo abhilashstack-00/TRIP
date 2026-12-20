@@ -40,9 +40,8 @@ type Props = {
   onSaveBudget: (next: BudgetSettings) => Promise<void>;
   /** How many people the budget is split between; null counts everyone in the trip room. */
   onSetGroupSize: (people: number | null) => Promise<void>;
-  /** Uses the group's own amount for a line of the budget; null goes back to the app's estimate. */
-  onSetOwnCost: (part: BudgetPartKey, own: OwnCost | null) => Promise<void>;
-  onResetOwnCosts: () => Promise<void>;
+  /** Uses the group's own amount for a line of the budget. */
+  onSetOwnCost: (part: BudgetPartKey, own: OwnCost) => Promise<void>;
   /** When each day starts, in minutes after midnight. */
   onSetDayStart: (minutes: number) => Promise<void>;
   onLock: (locked: boolean) => Promise<void>;
@@ -77,7 +76,7 @@ function findCity(name: string): Promise<FoundPlace | null> {
 const lowerFirst = (s: string) => (/^[A-Z]{2}/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1));
 
 export function PlanPanel(props: Props) {
-  const { trip, isAdmin, locked, hilly, memberCount, shortlist, plan, onSetDays, onSetOrder, onFitLoose, onSaveBudget, onSetGroupSize, onSetOwnCost, onResetOwnCosts, onSetDayStart, onLock, onRemove } =
+  const { trip, isAdmin, locked, hilly, memberCount, shortlist, plan, onSetDays, onSetOrder, onFitLoose, onSaveBudget, onSetGroupSize, onSetOwnCost, onSetDayStart, onLock, onRemove } =
     props;
   const main = trip.main;
   const settings: BudgetSettings = {
@@ -385,7 +384,7 @@ export function PlanPanel(props: Props) {
           </p>
         ) : null}
 
-        <BudgetLines parts={parts} people={people} locked={locked} onSetOwnCost={onSetOwnCost} onResetOwnCosts={onResetOwnCosts} />
+        <BudgetLines parts={parts} people={people} locked={locked} onSetOwnCost={onSetOwnCost} />
 
         <fieldset className="plan-settings" disabled={frozen}>
           <legend className="sr-only">Budget settings</legend>

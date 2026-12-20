@@ -316,20 +316,14 @@ export function TripRoom({ id }: { id: string }) {
     }
   }
 
-  /** One line's own amount, or with null the app's estimate again; no line at all resets every line. */
-  async function setOwnCost(part: BudgetPartKey | null, own: OwnCost | null) {
-    setTrip((t) => {
-      if (!t) return t;
-      const own_costs = part ? { ...t.own_costs } : {};
-      if (part && own) own_costs[part] = own;
-      else if (part) delete own_costs[part];
-      return { ...t, own_costs };
-    });
+  /** The group's own amount for one line of the budget. */
+  async function setOwnCost(part: BudgetPartKey, own: OwnCost) {
+    setTrip((t) => t && { ...t, own_costs: { ...t.own_costs, [part]: own } });
     const { error } = await supabase().rpc("set_trip_own_cost", {
       p_trip: id,
       p_part: part,
-      p_amount: own?.amount ?? null,
-      p_per: own?.per ?? null,
+      p_amount: own.amount,
+      p_per: own.per,
     });
     if (error) {
       await loadTrip();
@@ -595,7 +589,6 @@ export function TripRoom({ id }: { id: string }) {
               onSaveBudget={saveBudget}
               onSetGroupSize={setGroupSize}
               onSetOwnCost={setOwnCost}
-              onResetOwnCosts={() => setOwnCost(null, null)}
               onSetDayStart={setDayStart}
               onLock={setLocked}
               onRemove={removePlace}

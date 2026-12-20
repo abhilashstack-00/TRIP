@@ -954,9 +954,6 @@ a {
   font-size: 14px;
   font-weight: 400;
 }
-.plan-parts dt .plan-reset {
-  min-height: 30px;
-}
 .plan-parts .own dd:first-of-type {
   color: var(--acc);
 }
@@ -985,9 +982,6 @@ a {
 .own-problem {
   color: var(--bad);
   font-size: 15px;
-}
-.own-reset {
-  margin: 0 0 16px;
 }
 .plan-settings {
   border: 0;
