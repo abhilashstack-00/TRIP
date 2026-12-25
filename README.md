@@ -2,13 +2,21 @@
 
 A trip room for a small group of friends planning one trip inside India. Everyone chats and adds places; every place added is on the trip, and anyone can remove one.
 
-The product design doc and the clickable prototype live as Claude artifacts; this repo is the real app.
+Built with Next.js, TypeScript, Supabase (Postgres, realtime and row level security), Leaflet and OpenStreetMap. It's a private app for one group of friends, so there is no public demo; you can [run it locally](#run-it-locally).
+
+## The interesting parts
+
+- **Shortest route through every place** ([dayplan.ts](src/lib/dayplan.ts)): it lines the places up as one journey and cuts it into days of even driving. Within a day the shortest order is worked out exactly for up to 10 places.
+- **Real roads without a big bill** ([roads-server.ts](src/lib/roads-server.ts)): each leg follows the real road, from OpenRouteService or OSRM. Every road is saved the first time, so each pair of places is only asked for once.
+- **The database decides who sees what** ([migrations](supabase/migrations)): row level security limits everyone to the trips they belong to, although the browser talks to the database directly.
+- **A budget that shows its working** ([budget.ts](src/lib/budget.ts)): travel, stay, food and entry fees per person, with rooms and cars counted for the real group size.
 
 ## What works so far
 
-This is the first slice of the roadmap (weeks 1 to 2):
+<details>
+<summary>The full list</summary>
 
-- **Sign-in for one group of friends**: five accounts named **1** to **5**, all with the PIN 1234. Nobody else can sign up.
+- **Sign-in for one group of friends**: five accounts named **1** to **5**, each with a PIN. Nobody else can sign up.
 - **Trip rooms**: create a trip (destination, dates, budget cap, start city); you become its admin.
 - **Invites**: copy the link or share it on WhatsApp. Friends join from `/join/<code>`. Up to 8 people per trip. WhatsApp shows the captain picture above a shared link.
 - **Captain**: friend 2 wears the captain badge on their flag and in the chat (`CAPTAIN` in `src/components/Captain.tsx`). It's only for fun and gives no extra rights. The same picture is on the sign-in and "Nothing here" pages.
@@ -27,6 +35,8 @@ This is the first slice of the roadmap (weeks 1 to 2):
 - **Locking**: the admin locks the plan when everyone agrees. Places and days freeze (chat stays open) until the admin unlocks it.
 
 Not built yet: reel and tip parsing, and live fares and travel options (the Getting there tab). Budget figures are rough typical prices, not live fares.
+
+</details>
 
 ## Run it locally
 
@@ -65,7 +75,7 @@ The site runs on **Vercel** and the database on **Supabase**, both on free plans
    ```
 3. **Block new signups:** in the Supabase dashboard, Authentication → Sign In / Providers → turn off **Allow new users to sign up**.
 4. **Vercel:** sign in at [vercel.com](https://vercel.com) with GitHub, choose Add New → Project and import this repository. Add two environment variables from Supabase (Project Settings → API Keys and Data API): `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Deploy.
-5. Send the site link to your friends. Each one picks their number and types the PIN 1234.
+5. **Change the PINs** first; the [accounts migration](supabase/migrations/20261210090000_friend_accounts.sql) shows how. Then send the site link to your friends. Each one picks their number and types their PIN.
 6. **Road routes (optional):** add `ORS_API_KEY` in Vercel → the project → Settings → Environment Variables, then redeploy. Without it the app uses the public OSRM server.
 
 ### Road routes
@@ -103,7 +113,7 @@ To reset the local database (re-run migrations and the seed): `npx supabase db r
 
 ## Before going live
 
-- **Sign-in** is deliberately simple: five accounts for one friend group, all with the PIN 1234. The PIN is in this public repo, so anyone with the site link could sign in as a friend; the migration shows how to change a PIN if that ever matters. Phone OTP sign-in would need an SMS provider (Twilio, MSG91 and similar).
+- **Sign-in** is deliberately simple: five accounts for one friend group, which all start with the PIN from the migration. That file is public, so change the PINs before you share the link. Phone OTP sign-in would need an SMS provider (Twilio, MSG91 and similar).
 - **Place search** and Explore's stays, cafes and restaurants use OpenStreetMap's Nominatim, which needs no key but only allows light use (stays make three searches a second apart, cached for a day per area). OpenStreetMap has no ratings or prices and misses some places (see "Ratings" for Google's stars). Swap it for Google Places or Ola Maps, as the design doc plans.
 - **Explore's sights** use the free Wikidata query service and Wikipedia's page-view counts, cached for a day per area. Both ask for light, polite use; at real traffic, precompute gems per destination instead of on demand. Instagram has no public API for what people post about a place and Reddit's needs its approval, so the app links to a search on each instead.
 - **Map tiles** come from tile.openstreetmap.org, also for light use only. Switch to a keyed tile provider.
